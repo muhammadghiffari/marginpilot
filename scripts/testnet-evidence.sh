@@ -14,6 +14,7 @@ EVIDENCE_DIR="$ROOT/evidence"
 mkdir -p "$EVIDENCE_DIR"
 
 fail() { echo "testnet-evidence: $*" >&2; exit 1; }
+export PATH="$HOME/.foundry/bin:$PATH"
 command -v cast >/dev/null || fail "cast not found"
 command -v jq >/dev/null || fail "jq not found"
 

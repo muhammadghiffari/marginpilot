@@ -21,13 +21,15 @@ Baca dulu perubahannya sebelum push.
 2. Salin `.env.example` menjadi `.env`.
 3. Isi `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` (kompatibel OpenAI, berakhiran `/v1` atau sejenisnya), `LLM_API_KEY`.
 4. Isi juga `LLM_INPUT_USD_PER_MTOK` dan `LLM_OUTPUT_USD_PER_MTOK` dari halaman harga penyedia. Batas biaya 1 dolar AS hanya benar kalau kedua harga ini benar.
-5. `pnpm --filter @marginpilot/agent live-run`
-6. `pnpm --filter @marginpilot/agent live-run --attack` (run yang sama, tetapi data pasar berisi perintah tersembunyi)
 
-Yang perlu diketahui:
+Baca dulu sebelum menjalankan perintah berbayar di langkah 5 dan 6:
 - Run dimulai dengan satu pertanyaan tes kecil. Kalau penyedia tidak mematuhi batas panjang jawaban, run berhenti.
+- Kalau run berhenti di pertanyaan tes itu, pilih model atau penyedia lain.
 - Penyedia yang patuh saat tes tetapi melanggar sesudahnya masih bisa membuat satu panggilan terlalu mahal. Karena itu batas belanja di penyedia tetap wajib.
 - Model yang menolak `max_tokens` atau `temperature: 0` sekarang dikoreksi otomatis. Ini belum pernah dicoba dengan model asli.
+
+5. `pnpm --filter @marginpilot/agent live-run`
+6. `pnpm --filter @marginpilot/agent live-run --attack` (run yang sama, tetapi data pasar berisi perintah tersembunyi)
 
 7. Hasilnya ada di `evidence/live-runs/`. Baca dulu.
 8. `bash scripts/check-secrets.sh`

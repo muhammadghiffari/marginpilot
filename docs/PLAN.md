@@ -1,5 +1,7 @@
 # MarginPilot Final Implementation Plan
 
+> The newer plan is `docs/PLAN-2.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Public demo with proof. **Spec:** `docs/PRD-final.md`

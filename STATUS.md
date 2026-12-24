@@ -4,8 +4,8 @@
 **State.** Branch `final/public-demo`, local only, not pushed. `docs/PLAN-2.md` tasks 1 and 2 are done. `contracts/src` is unchanged since `e117df1`.
 **Tests.** `bash scripts/verify-all.sh` GREEN, nothing left out: 149 Forge (5 suites) + 92 core + 184 agent + 14 web + 8 eval = 447 passed, 0 failed. Output: `docs/evidence/verify-all-contracts-2026-12-24.txt`. Forge 1.11.0. Run in the working copy, not in a fresh clone.
 **149 against 151.** The source has 148 `test...` and 3 `invariant_...` functions; this Forge version counts the 3 invariants as one test.
-**Local chain.** `ANVIL_PORT=4192 AGENT_PORT=4193 bash scripts/e2e-anvil.sh` GREEN, run `COMPLETED`, two mined actions: `evidence/anvil-e2e-20261224T052237Z.json`. Port 8547 is reserved by Windows on this computer. `jq` is not installed here; a stand-in outside the project was used.
-**Also done.** Cost cap holds when a provider ignores `max_tokens` (D-061), the client corrects refused `max_tokens`/`temperature` (D-062), the vault ABI was exported again.
+**Local chain.** `ANVIL_PORT=4192 AGENT_PORT=4193 bash scripts/e2e-anvil.sh` GREEN, run `COMPLETED`, two mined actions: `evidence/anvil-e2e-20261224T052237Z.json`. Port 8547 could not be used during that run (Windows refused it). `jq` is not installed here; a stand-in outside the project was used.
+**Also done.** A provider that ignores `max_tokens` is stopped by a test question or at its first too long answer; one call can still pass the cost cap (R27, D-061), the client corrects refused `max_tokens`/`temperature` (D-062), the vault ABI was exported again.
 **Never run.** GitHub CI, a real model, the container, a public host. `scripts/browser-e2e.sh` was not run this time.
 **Owner steps.** `docs/HUMAN.md` (Indonesian).
 

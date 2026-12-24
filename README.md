@@ -50,7 +50,7 @@ Every browser gets its own simulated market. The agent in the demo is a **script
 
 ## Not shown yet, and not claimed
 
-- **No run with a real model.** The command is ready (`pnpm --filter @marginpilot/agent live-run`, it stops before a call that could pass 1 US dollar), but it needs the owner's key: [steps](docs/HUMAN.md).
+- **No run with a real model.** The command is ready (`pnpm --filter @marginpilot/agent live-run`, it stops before a call that could pass 1 US dollar, if the provider keeps the output limit: [R27](docs/security/KNOWN-RISKS.md)), but it needs the owner's key: [steps](docs/HUMAN.md).
 - No real MetaMask signature. The wallet path is tested with test keys only.
 - No real lending protocol, no main network, no real funds, and no security audit. Do not use it with real money.
 
@@ -70,7 +70,7 @@ How to run the last two: [Run against a real chain](docs/RUN-ON-A-CHAIN.md).
 bash scripts/verify-all.sh   # also needs Python 3, and Foundry for the contract tests
 ```
 
-The end-to-end scripts use local ports. If one is taken or reserved (Windows does this), set others: `ANVIL_PORT=4192 AGENT_PORT=4193 bash scripts/e2e-anvil.sh`.
+The end-to-end scripts also need `jq`. They use local ports. If one is taken or reserved (Windows does this), set others: `ANVIL_PORT=4192 AGENT_PORT=4193 bash scripts/e2e-anvil.sh`.
 
 ## Documentation
 

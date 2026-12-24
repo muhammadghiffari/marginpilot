@@ -21,6 +21,7 @@ bad()  { printf '  [FAIL] %s\n' "$1"; fail=1; }
 warn() { printf '  [warn] %s\n' "$1"; }
 
 echo "Tools"
+export PATH="$HOME/.foundry/bin:$PATH"
 for t in git node pnpm forge anvil cast jq python3 zip unzip; do
   if command -v "$t" >/dev/null 2>&1; then
     case "$t" in

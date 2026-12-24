@@ -277,7 +277,13 @@ export class OpenAICompatLlm implements LlmClient {
       throw new LlmHttpError(target.provider, target.model, response.status, detail);
     }
 
-    const answer = RESPONSE_BODY.safeParse(await response.json().catch(() => undefined));
+    const json: unknown = await response.json().catch((error: unknown) => {
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        throw new LlmTransportError(target.provider, target.model, error.name);
+      }
+      return undefined;
+    });
+    const answer = RESPONSE_BODY.safeParse(json);
     if (!answer.success) {
       throw new LlmTransportError(target.provider, target.model, 'the answer is not a chat completion');
     }

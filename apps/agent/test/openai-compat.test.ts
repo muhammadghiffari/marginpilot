@@ -260,4 +260,33 @@ describe('OpenAICompatLlm (local mock HTTP server only)', () => {
       .rejects.toThrow('LLM HTTP 400');
     expect(server.requests).toHaveLength(3);
   });
+
+  test('a timeout while the answer is read says that the time ran out', async () => {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.flushHeaders(); // headers arrive, the body never does
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const llm = new OpenAICompatLlm({ primary: { provider: 'p', model: 'm', baseUrl, apiKey: '', timeoutMs: 300 } });
+    try {
+      await expect(llm.complete(request)).rejects.toThrow('TimeoutError');
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  test('an endpoint that refuses max_tokens and tools gets a last request with neither', async () => {
+    const server = await mockServer((body) => {
+      if (body.max_tokens !== undefined) return { status: 400, body: { error: "use 'max_completion_tokens'" } };
+      if (body.tools !== undefined) return { status: 400, body: { error: 'tools unsupported' } };
+      return { status: 200, body: okBody({ content: 'done' }) };
+    });
+    await clientFor(server).complete({ ...request, maxOutputTokens: 500 });
+    expect(server.requests).toHaveLength(3);
+    expect(server.requests[2]).toMatchObject({ max_completion_tokens: 500 });
+    expect(server.requests[2]).not.toHaveProperty('max_tokens');
+    expect(server.requests[2]).not.toHaveProperty('tools');
+  });
 });

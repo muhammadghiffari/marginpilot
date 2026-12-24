@@ -32,6 +32,7 @@ if [ -f "$BASE_FIXTURE" ]; then
 fi
 
 fail() { echo "deploy: $*" >&2; exit 1; }
+export PATH="$HOME/.foundry/bin:$PATH"
 command -v forge >/dev/null || fail "forge not found"
 command -v cast >/dev/null || fail "cast not found"
 command -v jq >/dev/null || fail "jq not found"
