@@ -302,6 +302,7 @@ export class MockChainPort implements ChainPort {
     }
     this.mandate = clone(mandate);
     this.vault.activeMandateId = mandate.id;
+    this.vault.spentUsd8 = 0n; // the contract counts spending per mandate
     this.advance(1n, 12n);
     const txHash = this.nextTxHash(keccak256(stringToHex(`mandate:${mandate.id}`)));
     this.transactions.set(txHash, {

@@ -62,5 +62,6 @@ Status: `DECIDED` (follow it) · `OPEN` (needs a human) · `VERIFY` (assumption 
 | D-055 | The simulated demo signs with a key made in memory for each visitor. Keys in the environment are not used in simulation mode | DECIDED | 2026-12-24. The public server holds no private key. Real chains still need the configured owner key and refuse without it. |
 | D-056 | A run counts as active until it has a result, so a second run is really refused (this fixes "one run at a time" in D-048). With `TRUST_PROXY=true`, limits use `Fly-Client-IP`, because a visitor can write `X-Forwarded-For` | DECIDED | 2026-12-24. Source: Fly.io docs, "Request headers". |
 | D-057 | The page no longer loads fonts from Google | DECIDED | 2026-12-24. The server's own policy blocked them, which gave a console error for every visitor. |
+| D-058 | In the simulator a new mandate starts with $0 spent, like `_activateMandate` in the contract. README claims without proof were removed; the chain how-to moved to `docs/RUN-ON-A-CHAIN.md` | DECIDED | 2026-12-24. Before this the demo showed the spending of the old mandate under the new one. |
 
 Add new rows at the bottom. Never edit a DECIDED row silently; strike it and add a new row.

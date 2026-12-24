@@ -226,3 +226,11 @@ describe('MockChainPort pause and demo controls', () => {
     expect(chain.getActionEvents()).toEqual([]);
   });
 });
+
+test('a new mandate starts with nothing spent, like _activateMandate in the contract', async () => {
+  const chain = new MockChainPort(config());
+  expect((await chain.submit(repayAction)).status).toBe('mined');
+  expect((await chain.getVault()).spentUsd8).toBeGreaterThan(0n);
+  await chain.setMandateWithSig({ ...fixtureMandate, id: 2n }, 0n, '0x');
+  expect((await chain.getVault()).spentUsd8).toBe(0n);
+});
