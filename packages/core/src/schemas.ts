@@ -217,7 +217,7 @@ export const LedgerEntrySchema = z
     actionIndex: z.number().int().min(0),
     txHash: HexSchema.optional(),
     mandateId: uintSchema(UINT64_MAX),
-    spendUsd8: Uint256Schema,
+    spendUsd8: Uint256Schema.nullable(),
     gasWei: Uint256Schema,
     gasUsd8: Uint256Schema.nullable(),
     status: z.enum(['mined', 'reverted', 'unknown']),

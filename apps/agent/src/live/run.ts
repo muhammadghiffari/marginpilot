@@ -161,7 +161,7 @@ export async function recordLiveRun(options: LiveRunOptions) {
       state: run.state,
       ...(run.error ? { error: run.error } : {}),
       summary: run.report.summary,
-      spentUsd8: run.report.spentUsd8.toString(),
+      spentUsd8: run.report.spentUsd8?.toString() ?? null,
       ledger: run.ledger,
       auditVerified: verifyAuditChain(run.audit),
     },

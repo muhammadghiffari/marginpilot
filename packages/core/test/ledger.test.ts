@@ -3,6 +3,8 @@ import { describe, expect, test } from 'vitest';
 import {
   MockChainPort,
   ledgerEntryFromResult,
+  LedgerEntrySchema,
+  encodeJson,
   ledgerSpendUsd8,
   reconcileLedgerEntry,
   type Action,
@@ -132,7 +134,10 @@ describe('UNKNOWN ledger reconciliation', () => {
       result,
       ts: 2,
     });
-    expect(entry).toMatchObject({ status: 'unknown', spendUsd8: 0n, gasWei: 0n });
+    // Not known is not zero (D-063).
+    expect(entry).toMatchObject({ status: 'unknown', spendUsd8: null, gasWei: 0n });
+    expect(LedgerEntrySchema.parse(encodeJson(entry)).spendUsd8).toBeNull();
+    expect(ledgerSpendUsd8([entry])).toBeNull();
 
     const pending: TxStatus = { status: 'pending' };
     expect(reconcileLedgerEntry(entry, pending)).toBe(entry);

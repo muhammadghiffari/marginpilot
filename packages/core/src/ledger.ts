@@ -6,8 +6,8 @@ export interface LedgerEntryInput {
   actionIndex: number;
   mandateId: bigint;
   result: SubmitResult;
-  /** Required for mined results; comes from the ActionExecuted event, never a simulated estimate. */
-  spendUsd8?: bigint;
+  /** Required for mined results: what the vault recorded, never a simulated estimate; null when it could not be read. */
+  spendUsd8?: bigint | null;
   gasUsd8?: bigint | null;
   ts: number;
 }
@@ -49,7 +49,7 @@ export function ledgerEntryFromResult(input: LedgerEntryInput): LedgerEntry {
     actionIndex: input.actionIndex,
     txHash: result.txHash,
     mandateId: input.mandateId,
-    spendUsd8: 0n,
+    spendUsd8: null,
     gasWei: 0n,
     gasUsd8: input.gasUsd8 ?? null,
     status: 'unknown',
@@ -57,8 +57,12 @@ export function ledgerEntryFromResult(input: LedgerEntryInput): LedgerEntry {
   };
 }
 
-export function ledgerSpendUsd8(entries: readonly LedgerEntry[]): bigint {
-  return entries.reduce((sum, entry) => sum + entry.spendUsd8, 0n);
+/** null when one amount is not known. */
+export function ledgerSpendUsd8(entries: readonly LedgerEntry[]): bigint | null {
+  return entries.reduce<bigint | null>(
+    (sum, entry) => (sum === null || entry.spendUsd8 === null ? null : sum + entry.spendUsd8),
+    0n,
+  );
 }
 
 /** Reconcile an UNKNOWN submit without ever resending it. Not-found/pending stay UNKNOWN. */

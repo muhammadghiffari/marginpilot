@@ -629,6 +629,72 @@ describe('B-09 scenarios on MockChainPort (SIMULATED)', () => {
     expect(result.audit.some((entry) => entry.kind === 'action.mined' && (entry.data as { reconciled?: boolean }).reconciled === true)).toBe(true);
   });
 
+  /** After the first mined action, `getVault` fails `failures` times or keeps the old answer. */
+  function brokenReadAfterMined(chain: MockChainPort, failures: number, old = false): MockChainPort {
+    const submit = chain.submit.bind(chain);
+    const getVault = chain.getVault.bind(chain);
+    let left = 0;
+    let before: VaultSnapshot | undefined;
+    chain.submit = async (action) => {
+      before = await getVault();
+      const result = await submit(action);
+      left = failures;
+      return result;
+    };
+    chain.getVault = async () => {
+      if (left <= 0) return getVault();
+      left -= 1;
+      if (old && before) return before;
+      throw new Error('HTTP request failed.');
+    };
+    return chain;
+  }
+
+  test.each([['fails', false], ['stays old', true]])(
+    'a mined payment stays in the report when the next read %s: hash kept, amount not known, owner asked',
+    async (_label, old) => {
+      const chain = brokenReadAfterMined(new MockChainPort(chainConfig()), Infinity, old);
+      let orch!: RescueOrchestrator;
+      orch = orchestrator(chain, new ScriptedLlm([...runTrace(), executeAll(orch), step(tool('finish_run'))]) as never);
+      const result = await orch.run();
+
+      expect(result.state).toBe('HALTED_NEEDS_OWNER');
+      expect(chain.stats.submissions).toBe(1);
+      expect(result.ledger).toHaveLength(1);
+      expect(result.ledger[0]).toMatchObject({ status: 'mined', spendUsd8: null });
+      expect(result.report).toMatchObject({
+        actionsMined: 1, txHashes: [result.ledger[0]?.txHash], spentUsd8: null, remainingUsd8: null, healthFactors: [],
+      });
+      expect(result.report.summary).toContain('spent amount not known');
+      expect(result.report.summary).not.toContain('$0.00');
+      expect(JSON.stringify(result.haltReason)).toContain(result.ledger[0]?.txHash);
+      expect(result.audit.some((entry) => entry.kind === 'action.mined')).toBe(true);
+    },
+  );
+
+  test('one failed read after a mined action is only retried', async () => {
+    const chain = brokenReadAfterMined(new MockChainPort(chainConfig()), 1);
+    let orch!: RescueOrchestrator;
+    orch = orchestrator(chain, new ScriptedLlm([...runTrace(), executeAll(orch), step(tool('finish_run'))]) as never);
+    const result = await orch.run();
+    expect(result.state).toBe('COMPLETED');
+    expect(result.report.spentUsd8).toBe((await chain.getVault()).spentUsd8);
+  });
+
+  test('a transaction with unknown status, or a chain that never answered, reports the amount as not known', async () => {
+    const chain = new MockChainPort(chainConfig({ unknownSubmitOnce: true }));
+    chain.getTx = async () => ({ status: 'pending' });
+    let orch!: RescueOrchestrator;
+    orch = orchestrator(chain, new ScriptedLlm([...runTrace(), executeAll(orch), step(tool('finish_run'))]) as never);
+    const pending = await orch.run();
+    expect(pending.ledger[0]).toMatchObject({ status: 'unknown', spendUsd8: null });
+    expect(pending.report.spentUsd8).toBeNull();
+
+    const silent = new MockChainPort(chainConfig());
+    silent.getVault = async () => { throw new Error('down'); };
+    expect((await orchestrator(silent, new ScriptedLlm([]) as never).run()).report.spentUsd8).toBeNull();
+  });
+
   test('MAX_TOOL_CALLS aborts the run', async () => {
     const chain = new MockChainPort(chainConfig());
     const traces = Array.from({ length: 31 }, () => step(tool('get_state')));

@@ -58,6 +58,11 @@ describe('mandate rescue UI states', () => {
         gasWei: 0n, gasUsd8: null, status: 'mined',
         txHash: '0x72abb3c8c2aa09cd3a01fcc5b83354c8d6e5576450d1d4881ca3d7fa5de640c2',
         ts: 1_792_573_026,
+      }, {
+        runId: 'run-1', actionIndex: 1, mandateId: 1n, spendUsd8: null,
+        gasWei: 0n, gasUsd8: null, status: 'unknown',
+        txHash: '0xa01bc76d034806cb9f93b924278ee49d2509f3ad21b8ea64e2a61548b0222e1d',
+        ts: 1_792_573_026,
       }],
     } as ApiState} />);
 
@@ -66,6 +71,8 @@ describe('mandate rescue UI states', () => {
     expect(html).toContain('https://sepolia.etherscan.io/tx/0x72abb3c8c2aa09cd3a01fcc5b83354c8d6e5576450d1d4881ca3d7fa5de640c2');
     expect(html).toContain('https://sepolia.etherscan.io/tx/0xa01bc76d034806cb9f93b924278ee49d2509f3ad21b8ea64e2a61548b0222e1d');
     expect(html).toContain('TESTNET');
+    expect(html).toContain('$86.57 spent');
+    expect(html).toContain('Spent amount not known');
   });
 
   test('demo mode reveals collapsed scenario lab and a halted owner-decision warning', () => {

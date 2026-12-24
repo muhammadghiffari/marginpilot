@@ -76,8 +76,9 @@ export interface OrchestratorOptions {
 export interface RunReport {
   state: RunState;
   planId?: string;
-  spentUsd8: bigint;
-  remainingUsd8: bigint;
+  /** null: not known, because the chain could not be read or a transaction has no known result. */
+  spentUsd8: bigint | null;
+  remainingUsd8: bigint | null;
   unsavedPools: number[];
   healthFactors: { poolId: number; healthFactor: bigint }[];
   actionsMined: number;
@@ -113,7 +114,7 @@ interface ExecuteResult {
   ok: boolean;
   txHash?: Hex;
   status?: SubmitResult['status'];
-  spendUsd8?: bigint;
+  spendUsd8?: bigint | null;
   error?: ErrorName | 'Unknown' | 'InvalidPlan';
   raw?: string;
   needsReplan?: boolean;
@@ -817,11 +818,13 @@ export class RescueOrchestrator {
     before: Snapshot,
     reconciled: boolean,
   ): Promise<ExecuteResult> {
-    const after = await this.observeAfterAction(entry, result);
+    const after = await this.observeAfterAction(entry);
     const spendUsd8 =
+      after !== null &&
+      after.vault.activeMandateId === before.vault.activeMandateId &&
       after.vault.spentUsd8 >= before.vault.spentUsd8
         ? after.vault.spentUsd8 - before.vault.spentUsd8
-        : 0n;
+        : null;
     this.ledger.push(
       ledgerEntryFromResult({
         runId: this.runId,
@@ -842,6 +845,22 @@ export class RescueOrchestrator {
       spendUsd8,
       reconciled,
     });
+
+    if (after === null || spendUsd8 === null) {
+      this.halt({
+        kind: 'STALE_OR_CONFLICTING_DATA',
+        detail: `transaction ${result.txHash} was mined, but the state after it could not be read; the spent amount is not known`,
+      });
+      return {
+        ok: true,
+        txHash: result.txHash,
+        status: 'mined',
+        spendUsd8: null,
+        reconciled,
+        planId: this.currentPlanValue?.planId,
+        actionIndex: entry.index,
+      };
+    }
 
     const post = this.postCondition(entry, before, after);
     if (!post.ok) {
@@ -907,24 +926,20 @@ export class RescueOrchestrator {
    * Re-read the chain until the mined action is visible in the state. A
    * load-balanced RPC can answer the first read after a receipt with the
    * pre-action state; recording that would report a $0 spend and would judge
-   * the post-condition check (#16) against a stale health factor. If the
-   * effect never shows up, the run fails closed and asks the owner.
+   * the post-condition check (#16) against a stale health factor. A failed
+   * read is retried too. Returns null if the effect never shows up.
    */
-  private async observeAfterAction(
-    entry: PlanAction,
-    result: Extract<SubmitResult, { status: 'mined' }>,
-  ): Promise<Snapshot> {
-    let snapshot = await this.observe(false);
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      if (snapshot.vault.actionNonce > entry.action.nonce) return snapshot;
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      snapshot = await this.observe(false);
+  private async observeAfterAction(entry: PlanAction): Promise<Snapshot | null> {
+    for (let attempt = 0; attempt < 7; attempt += 1) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 300));
+      try {
+        const snapshot = await this.observe(false);
+        if (snapshot.vault.actionNonce > entry.action.nonce) return snapshot;
+      } catch (error) {
+        this.auditLog.append('observe.failed', { actionIndex: entry.index, error: errorText(error) });
+      }
     }
-    this.halt({
-      kind: 'STALE_OR_CONFLICTING_DATA',
-      detail: `post-action state did not include block ${result.blockNumber.toString()}`,
-    });
-    return snapshot;
+    return null;
   }
 
   private async onUnknown(
@@ -1091,9 +1106,12 @@ export class RescueOrchestrator {
     const snapshot = this.lastSnapshot;
     const mandate = this.activeMandate ?? snapshot?.mandate ?? null;
     const plan = this.currentPlanValue;
-    const spentUsd8 = snapshot?.vault.spentUsd8 ?? 0n;
+    const known = snapshot !== undefined && this.ledger.every((entry) => entry.spendUsd8 !== null);
+    const spentUsd8 = known ? snapshot.vault.spentUsd8 : null;
     const remainingUsd8 =
-      mandate && mandate.maxTotalSpendUsd > spentUsd8 ? mandate.maxTotalSpendUsd - spentUsd8 : 0n;
+      spentUsd8 === null
+        ? null
+        : mandate && mandate.maxTotalSpendUsd > spentUsd8 ? mandate.maxTotalSpendUsd - spentUsd8 : 0n;
     const remainingActions = plan ? Math.max(0, plan.actions.length - this.nextActionIndex) : 0;
 
     const unsaved = new Set<number>(plan?.unsavedPools ?? []);
@@ -1118,7 +1136,7 @@ export class RescueOrchestrator {
         ? ''
         : ` Unsaved pools: ${unsavedPools.map((poolId) => `pool ${poolId}`).join(', ')}.`;
     const summary =
-      `${this.state}: spent ${formatUsd8(spentUsd8)}${mandate ? ` of ${formatUsd8(mandate.maxTotalSpendUsd)}` : ''}; ` +
+      `${this.state}: ${spentUsd8 === null ? 'spent amount not known' : `spent ${formatUsd8(spentUsd8)}${mandate ? ` of ${formatUsd8(mandate.maxTotalSpendUsd)}` : ''}`}; ` +
       `${mined.length} mined, ${rejected.length} rejected, ${unknown.length} unknown.` +
       unsavedText +
       (remainingActions > 0 ? ` Remaining actions: ${remainingActions}.` : '') +
@@ -1130,7 +1148,7 @@ export class RescueOrchestrator {
       spentUsd8,
       remainingUsd8,
       unsavedPools,
-      healthFactors: (snapshot?.positions ?? []).map((position) => ({
+      healthFactors: (known ? snapshot.positions : []).map((position) => ({
         poolId: position.poolId,
         healthFactor: position.healthFactor,
       })),

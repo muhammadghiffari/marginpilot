@@ -164,7 +164,8 @@ export interface LedgerEntry {
   actionIndex: number;
   txHash?: Hex;
   mandateId: bigint;
-  spendUsd8: bigint;
+  /** null: the amount is not known, which is not the same as zero. */
+  spendUsd8: bigint | null;
   gasWei: bigint;
   gasUsd8: bigint | null;
   status: 'mined' | 'reverted' | 'unknown';
