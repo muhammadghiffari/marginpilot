@@ -11,8 +11,16 @@ import { COMPILE_SYSTEM_PROMPT, detectInjection, sanitizeUntrusted, wrapUntruste
 import { detectTokens, parseUsdToUsd8, permissionIn, readOwnerText, type OwnerText } from './reader.js';
 import type { TokenRegistry } from './registry.js';
 
-/** What a person types (4,000) plus the questions, which repeat it, and their answers. */
+/** The owner's words. */
+export const MAX_INSTRUCTION_TEXT = 4_000;
+/** The owner's words plus the questions, which repeat them, and the answers. */
 export const MAX_COMPILE_TEXT = 20_000;
+
+/** An answer to a question of an earlier draft of the same text. */
+export interface OwnerAnswer {
+  question: string;
+  answer: string;
+}
 
 const USDC_SCALE = 100_000_000n;
 const DEFAULT_VALIDITY_SEC = 86_400;
@@ -40,17 +48,9 @@ function question(kind: keyof typeof QUESTIONS, raisedBy = ''): string {
   return `${head}${raisedBy}${tail}`;
 }
 
-/** The page sends an answer back as "<question> <answer>" on its own line. The last answer counts. */
-function answerTo(text: string, asked: string): string | undefined {
-  return text.split('\n').filter((line) => line.startsWith(asked)).at(-1)?.slice(asked.length).trim();
-}
-
-/** Our own questions name tokens and actions, so they must not be read as the owner's words. */
-function withoutAnswers(text: string): string {
-  const ours = (line: string): boolean => Object.values(QUESTIONS).some(
-    ([head, tail]) => line.startsWith(head) && line.indexOf(tail, head.length) >= 0,
-  );
-  return text.split('\n').filter((line) => !ours(line)).join('\n');
+/** The last answer to exactly this question. */
+function answerTo(answers: readonly OwnerAnswer[], asked: string): string | undefined {
+  return answers.filter((entry) => entry.question === asked).at(-1)?.answer;
 }
 
 const quoted = (clauses: string[]): string => clauses.map((clause) => `"${clause}"`).join(', ');
@@ -118,27 +118,26 @@ function uniqueSorted(values: bigint[]): bigint[] {
 function readAnswer(answer: string, prefix: string): OwnerText | undefined {
   return [answer, `${prefix}${answer}`]
     .map(readOwnerText)
-    .find((read) => read.settings === 1 && read.notIncluded.length === 0 && (read.totals.length === 0 || read.durationsSec.length === 0));
+    .find((read) => read.settings === 1 && read.clauses === 1 && read.notIncluded.length === 0 && (read.totals.length === 0 || read.durationsSec.length === 0));
 }
 
-/** The text without our questions, plus clauses that the owner wrote again; `open` still needs an answer. */
-function ownerText(text: string): { read: OwnerText; open: string[] } {
-  const plain = withoutAnswers(text);
+/** The owner's text plus clauses that the owner wrote again; `open` still needs an answer. */
+function ownerText(text: string, answers: readonly OwnerAnswer[]): { read: OwnerText; open: string[] } {
   const inOtherWords: string[] = [];
-  const open = readOwnerText(plain).notIncluded.filter((clause) => {
-    const answer = answerTo(text, question('notIncluded', quoted([clause]))) ?? '';
+  const open = readOwnerText(text).notIncluded.filter((clause) => {
+    const answer = answerTo(answers, question('notIncluded', quoted([clause]))) ?? '';
     if (YES.test(answer)) return false;
     const again = readOwnerText(answer);
     if (again.settings === 0 || again.notIncluded.length > 0) return true;
     inOtherWords.push(answer);
     return false;
   });
-  return { read: readOwnerText([plain, ...inOtherWords].join('\n')), open };
+  return { read: readOwnerText([text, ...inOtherWords].join('\n')), open };
 }
 
 /** Amounts explicitly tied to a total cap, never per-action, reserve or other amounts. */
 export function extractTotalBudgetCandidates(text: string): bigint[] {
-  return uniqueSorted(ownerText(text).read.totals);
+  return uniqueSorted(readOwnerText(text).totals);
 }
 
 function tomorrowNoonUtc(nowSec: number): number {
@@ -207,29 +206,32 @@ interface NormalizedDraft {
   unresolved: string[];
 }
 
-function normalize(input: string, model: MandateModelOutput, options: CompileOptions): NormalizedDraft {
+function normalize(
+  text: string, answers: readonly OwnerAnswer[], model: MandateModelOutput, options: CompileOptions,
+): NormalizedDraft {
   const nowNumber = typeof options.nowSec === 'bigint' ? Number(options.nowSec) : options.nowSec;
   if (!Number.isSafeInteger(nowNumber) || nowNumber <= 0) {
     throw new MandateCompileError('nowSec must be a positive safe integer');
   }
   const now = BigInt(nowNumber);
-  const { read, open } = ownerText(input);
+  const { read, open } = ownerText(text, answers);
   const clarifications: { field: string; question: string }[] = [];
   const assumptions: { field: string; value: string; reason: 'default' | 'inferred' }[] = [];
 
   /**
-   * The one place where answers count. Call it only when the current text raises the question. The question names
-   * the words that raise it, so an answer to an earlier text does not fit. `accept` gives undefined to ask again.
+   * The one place where answers count. Call it only when the text raises the question. The caller sends only answers
+   * that were given for this same text; the question also names the words that raise it. `accept` gives undefined
+   * to ask again, so it must never ignore a part of the answer.
    */
   const settle = <T>(field: string, asked: string, accept: (answer: string) => T | undefined): T | undefined => {
-    const answer = answerTo(input, asked);
+    const answer = answerTo(answers, asked);
     const settled = answer === undefined ? undefined : accept(answer);
     if (settled === undefined) addClarification(clarifications, field, asked);
     return settled;
   };
-  const amountUpTo = (limit: bigint | undefined) => (answer: string): bigint | undefined => {
+  const amountUpTo = (limit: bigint | undefined, kind: 'total' | 'perAction' = 'total') => (answer: string): bigint | undefined => {
     const reply = readAnswer(answer, 'budget ');
-    const amount = reply?.perAction[0] ?? reply?.totals[0] ?? 0n;
+    const amount = (kind === 'perAction' ? reply?.perAction[0] : undefined) ?? reply?.totals[0] ?? 0n;
     return amount > 0n && (limit === undefined || amount <= limit) ? amount : undefined;
   };
 
@@ -238,7 +240,7 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
   const most = totals.at(-1) ?? 0n;
   let total = totals[0] ?? 0n;
   if (most === 0n) {
-    total = settle('maxTotalSpendUsd', question('budget'), amountUpTo(undefined)) ?? 0n;
+    total = settle('maxTotalSpendUsd', question('budget', totals.length > 0 ? ' The text says $0.' : ''), amountUpTo(undefined)) ?? 0n;
   } else if (totals.length > 1 || (rawTotal !== null && rawTotal !== total)) {
     const asked = question(totals.length > 1 ? 'oneBudget' : 'budgetMismatch', ` (${totals.map(formatUsd8).join(', ')})`);
     if (rawTotal !== null && rawTotal < total) total = rawTotal;
@@ -251,12 +253,12 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
   let per = textPer ?? (rawPer === null || rawPer === 0n ? total : rawPer);
   if (textPer !== undefined && rawPer !== null && rawPer !== textPer) {
     const asked = question('perMismatch', ` (${formatUsd8(textPer)})`);
-    per = settle('maxPerActionUsd', asked, amountUpTo(textPer)) ?? (rawPer < textPer ? rawPer : textPer);
+    per = settle('maxPerActionUsd', asked, amountUpTo(textPer, 'perAction')) ?? (rawPer < textPer ? rawPer : textPer);
   }
   if (per > total) {
     const asked = question('perTooLarge', ` (${formatUsd8(per)} and ${formatUsd8(total)})`);
     // Without a budget there is nothing to compare with yet.
-    per = total === 0n ? total : settle('maxPerActionUsd', asked, amountUpTo(total)) ?? total;
+    per = total === 0n ? total : settle('maxPerActionUsd', asked, amountUpTo(total, 'perAction')) ?? total;
   }
   if (perIsDefault) {
     addAssumption(assumptions, 'maxPerActionUsd', formatUsd8(per), 'default');
@@ -448,10 +450,13 @@ export async function compileMandate(
   text: string,
   llm: LlmClient,
   options: CompileOptions,
+  answers: readonly OwnerAnswer[] = [],
 ): Promise<MandateDraft> {
   if (text.trim() === '') throw new MandateCompileError('mandate text is empty');
-  const safeText = sanitizeUntrusted(text, MAX_COMPILE_TEXT);
-  const injection = detectInjection(text);
+  const safeText = sanitizeUntrusted(text);
+  const safeAnswers = answers.map((entry) => ({ ...entry, answer: sanitizeUntrusted(entry.answer).trim() }));
+  const answerText = answers.map((entry) => `Question: ${entry.question}\nAnswer: ${entry.answer}`).join('\n');
+  const injection = detectInjection(`${text}\n${answerText}`);
   if (injection.length > 0) {
     options.audit?.({
       kind: 'injection.suspected',
@@ -459,9 +464,13 @@ export async function compileMandate(
     });
   }
 
+  const content = [
+    wrapUntrusted('user:mandate', text),
+    ...(answers.length > 0 ? [wrapUntrusted('user:answers', answerText, MAX_COMPILE_TEXT)] : []),
+  ].join('\n');
   const response = await llm.complete({
     system: COMPILE_SYSTEM_PROMPT,
-    messages: [{ role: 'user', content: wrapUntrusted('user:mandate', text, MAX_COMPILE_TEXT) }],
+    messages: [{ role: 'user', content }],
     schema: MandateModelOutputSchema,
     temperature: 0,
   });
@@ -489,7 +498,7 @@ export async function compileMandate(
     );
   }
 
-  const normalized = normalize(safeText, model.data, options);
+  const normalized = normalize(safeText, safeAnswers, model.data, options);
   options.audit?.({
     kind: 'mandate.compiled',
     data: {

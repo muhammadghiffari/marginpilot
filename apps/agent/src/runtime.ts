@@ -14,7 +14,7 @@ import { demoEnvelopeViolations } from './api/guards.js';
 import { demoBaseline } from './chain/baseline.js';
 import { createDemoChain } from './chain/factory.js';
 import { ScriptedLlm } from './llm/scripted.js';
-import { assertDraftConfirmable, compileMandate } from './mandate/compile.js';
+import { assertDraftConfirmable, compileMandate, type OwnerAnswer } from './mandate/compile.js';
 import { LOCAL_TEST_REGISTRY, type TokenRegistry } from './mandate/registry.js';
 
 const DOMAIN_NAME = 'MarginPilotVault';
@@ -226,11 +226,11 @@ export class AgentRuntime {
     return new ScriptedLlm([{ structured: {}, model: 'demo-compiler' }]);
   }
 
-  async compile(text: string): Promise<MandateDraft> {
+  async compile(text: string, answers: readonly OwnerAnswer[] = []): Promise<MandateDraft> {
     return compileMandate(text, this.compileLlm(), {
       registry: this.registry,
       nowSec: (await this.chain.getVault()).blockTimestamp,
-    });
+    }, answers);
   }
 
   /** Owner confirmation with a server-side key. Never logs or returns the key. */

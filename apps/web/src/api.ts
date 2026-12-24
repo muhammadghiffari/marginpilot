@@ -1,3 +1,4 @@
+import type { Answer } from './instruction.js';
 import {
   AuditEntrySchema,
   HexSchema,
@@ -217,7 +218,7 @@ export function serializeJson(value: unknown): string { return JSON.stringify(en
 
 export const api = {
   state: () => request<ApiState>('/api/state', ApiStateSchema),
-  compile: (text: string): Promise<MandateDraft> => post<MandateDraft>('/api/mandate/compile', { text }, MandateDraftSchema),
+  compile: (text: string, answers: Answer[]): Promise<MandateDraft> => post<MandateDraft>('/api/mandate/compile', { text, answers }, MandateDraftSchema),
   prepareWallet: (draft: unknown) =>
     post<PreparedWallet>('/api/mandate/prepare', { draft }, PreparedWalletSchema),
   confirmDemo: (draft: unknown) =>

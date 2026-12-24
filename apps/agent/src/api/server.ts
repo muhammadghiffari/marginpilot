@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { ATTACK_IDS, runAttack } from '../demo/attacks.js';
 import { DemoRuntime, DemoSignerNotConfiguredError } from '../demo/runtime.js';
 import { ChainTransactionError, PauseUnknownError, OwnerSignerNotConfiguredError } from '../chain/viem-port.js';
-import { DraftHasClarificationsError, MandateCompileError, MAX_COMPILE_TEXT } from '../mandate/compile.js';
+import { DraftHasClarificationsError, MandateCompileError, MAX_COMPILE_TEXT, MAX_INSTRUCTION_TEXT } from '../mandate/compile.js';
 import {
   AgentRuntime,
   InvalidOwnerSignatureError,
@@ -32,7 +32,19 @@ import { addressKey, Cooldown, SECURITY_HEADERS, originAllowed } from './guards.
 import { RunStore, formatSse } from './events.js';
 import { TooManyVisitorsError, VisitorStore, type Visitor, type VisitorOptions } from './visitors.js';
 
-const CompileBody = z.object({ text: z.string().min(1).max(MAX_COMPILE_TEXT) }).strict();
+const CompileBody = z
+  .object({
+    text: z.string().min(1).max(MAX_INSTRUCTION_TEXT),
+    answers: z
+      .array(z.object({ question: z.string().min(1).max(8_000), answer: z.string().max(500) }).strict())
+      .max(200)
+      .default([]),
+  })
+  .strict()
+  .refine(
+    ({ text, answers }) => answers.reduce((sum, entry) => sum + entry.question.length + entry.answer.length, text.length) <= MAX_COMPILE_TEXT,
+    { message: 'text and answers are too long together', path: ['answers'] },
+  );
 const Uint256String = z
   .union([z.string().regex(/^(0|[1-9]\d*)$/), z.number().int().nonnegative()])
   .transform(String)
@@ -400,7 +412,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   app.post('/api/mandate/compile', async (request, reply) => {
     const { runtime } = visitorOf(request, reply);
     const body = CompileBody.parse(request.body);
-    const draft = await runtime.compile(body.text);
+    const draft = await runtime.compile(body.text, body.answers);
     return sendJson(reply, 200, draft);
   });
 

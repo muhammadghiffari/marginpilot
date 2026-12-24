@@ -25,8 +25,9 @@ export interface OwnerText {
   unnamedLocks: string[];
   /** Clauses without a known form. They have no effect. */
   notIncluded: string[];
-  /** Number of clauses that set something. */
+  /** Number of clauses that set something, and of all clauses. */
   settings: number;
+  clauses: number;
 }
 
 const USD8 = 100_000_000n;
@@ -275,7 +276,7 @@ function readSentence(sentence: string): { text: string; effect: Effect | null }
 const emptyText = (): OwnerText => ({
   totals: [], perAction: [], reserves: [], slippageBps: [], durationsSec: [], untilTomorrowNoon: false,
   locks: new Set(), allowed: new Set(), refused: new Set(), only: new Set(), never: new Set(), nothingElse: false,
-  unnamedLocks: [], notIncluded: [], settings: 0,
+  unnamedLocks: [], notIncluded: [], settings: 0, clauses: 0,
 });
 
 function setsTotal(effect: Effect | null): boolean {
@@ -302,6 +303,7 @@ export function readOwnerText(text: string): OwnerText {
       out.notIncluded.push(sentence);
       continue;
     }
+    out.clauses += clauses.length;
     for (const { text: words, effect } of clauses) {
       if (!effect) out.notIncluded.push(words);
       else if (effect !== SETS_NOTHING) {

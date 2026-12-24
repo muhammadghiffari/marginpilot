@@ -308,6 +308,37 @@ describe('a mandate during a run', () => {
   });
 });
 
+describe('answers to the questions of a draft', () => {
+  const compile = (payload: object) => post('/api/mandate/compile', payload);
+
+  test('two rounds with the same text', async () => {
+    await make();
+    const text = 'Protect my loans. At most $300 per action.';
+    type Draft = { clarifications: { field: string; question: string }[]; mandate: { maxTotalSpendUsd: string; maxPerActionUsd: string } };
+    const answers: { question: string; answer: string }[] = [];
+    for (const [field, answer] of [['maxTotalSpendUsd', '$200'], ['maxPerActionUsd', '$50']] as const) {
+      const { clarifications } = (await compile({ text, answers })).json<Draft>();
+      expect(clarifications.map((entry) => entry.field)).toEqual([field]);
+      answers.push({ question: clarifications[0]?.question ?? '', answer });
+    }
+    expect((await compile({ text, answers })).json<Draft>()).toMatchObject({
+      clarifications: [], mandate: { maxTotalSpendUsd: '20000000000', maxPerActionUsd: '5000000000' },
+    });
+  });
+
+  test('limits', async () => {
+    await make();
+    const one = { question: 'q', answer: 'a' };
+    const status = async (payload: object) => (await compile(payload)).statusCode;
+    expect(await status({ text: 'x'.repeat(4_000), answers: Array(200).fill(one) })).toBe(200);
+    for (const bad of [
+      { text: 'x'.repeat(4_001) }, { text: 'x', answers: Array(201).fill(one) }, { text: 'x', answers: [{ ...one, extra: 1 }] },
+      { text: 'x', answers: [{ question: 'q' }] }, { text: 'x', answers: 'yes' }, { text: 'x', answers: [{ question: '', answer: 'a' }] },
+      { text: 'x', answers: [{ question: 'q', answer: 'a'.repeat(501) }] }, { text: 'x', answers: Array(5).fill({ question: 'q'.repeat(4_100), answer: 'a' }) },
+    ]) expect(await status(bad), JSON.stringify(bad).slice(0, 60)).toBe(400);
+  });
+});
+
 describe('the run limit', () => {
   test('DEMO_MAX_RUNS_PER_HOUR gives that many runs back in one hour', async () => {
     const { runLimitCapacity } = loadConfig({ DEMO_MAX_RUNS_PER_HOUR: '12' });

@@ -2,15 +2,15 @@ import { describe, expect, test } from 'vitest';
 
 import { DemoRuntime } from '../src/demo/runtime.js';
 import { ScriptedLlm } from '../src/llm/scripted.js';
-import { compileMandate, isDraftConfirmable } from '../src/mandate/compile.js';
+import { compileMandate, isDraftConfirmable, type OwnerAnswer } from '../src/mandate/compile.js';
 import { LOCAL_TEST_REGISTRY } from '../src/mandate/registry.js';
 
 const { tokens } = LOCAL_TEST_REGISTRY;
 
-async function read(text: string, model: Record<string, unknown> = {}) {
+async function read(text: string, model: Record<string, unknown> = {}, answers: OwnerAnswer[] = []) {
   const draft = await compileMandate(`Budget $200. ${text}`, new ScriptedLlm([{ structured: model }]), {
     registry: LOCAL_TEST_REGISTRY, nowSec: 1_700_000_000,
-  });
+  }, answers);
   return {
     draft,
     borrow: draft.mandate.allowBorrow,
@@ -22,8 +22,8 @@ async function read(text: string, model: Record<string, unknown> = {}) {
 }
 
 /** What the page sends when the owner answers the open questions. */
-function answered(text: string, clarifications: { question: string }[], answer: string): string {
-  return `${text}\n${clarifications.map((entry) => `${entry.question} ${answer}`).join('\n')}`;
+function answered(clarifications: { question: string }[], answer: string): OwnerAnswer[] {
+  return clarifications.map(({ question }) => ({ question, answer }));
 }
 
 describe('a refusal is never read as a permission', () => {
@@ -79,15 +79,15 @@ describe('a sentence that cannot be read safely gives a question, never a permis
     const text = 'You can borrow, but not much.';
     const first = await read(text);
     const [borrow, rest] = [true, false].map((wanted) => first.draft.clarifications.filter((entry) => (entry.field === 'allowBorrow') === wanted));
-    expect(await read(answered(answered(text, rest ?? [], 'yes'), borrow ?? [], answer))).toMatchObject({ borrow: allowed, asks: [] });
+    expect(await read(text, {}, [...answered(rest ?? [], 'yes'), ...answered(borrow ?? [], answer)])).toMatchObject({ borrow: allowed, asks: [] });
   });
 
   test('an answer that is neither yes nor no asks again', async () => {
     const first = await read('Borrow.');
-    expect(await read(answered('Borrow.', first.draft.clarifications, 'yes, but only $50')))
+    expect(await read('Borrow.', {}, answered(first.draft.clarifications, 'yes, but only $50')))
       .toMatchObject({ borrow: false, asks: ['notIncluded'] });
     const both = await read('You can borrow. Never borrow.');
-    expect(await read(answered('You can borrow. Never borrow.', both.draft.clarifications, 'yes, but only $50')))
+    expect(await read('You can borrow. Never borrow.', {}, answered(both.draft.clarifications, 'yes, but only $50')))
       .toMatchObject({ borrow: false, asks: ['allowBorrow'] });
   });
 });
@@ -127,12 +127,12 @@ describe('locks and "only"', () => {
     const text = 'Keep my long-term coins safe.';
     const first = await read(text);
     expect(first.asks).toEqual(['lockedTokens']);
-    expect(await read(answered(text, first.draft.clarifications, 'mWSTETH'))).toMatchObject({ locked: [tokens.mWSTETH], asks: [] });
+    expect(await read(text, {}, answered(first.draft.clarifications, 'mWSTETH'))).toMatchObject({ locked: [tokens.mWSTETH], asks: [] });
   });
 });
 
 describe('the fixed answer of the public demo invents no amount', () => {
-  const compile = (text: string) => new DemoRuntime().compile(text);
+  const compile = (text: string, answers: OwnerAnswer[] = []) => new DemoRuntime().compile(text, answers);
 
   test.each([
     ["Protect my loans. Max $260. Don't touch my ETH. Keep $100 in reserve.", 260n],
@@ -151,10 +151,10 @@ describe('the fixed answer of the public demo invents no amount', () => {
     expect(first.clarifications.map((entry) => entry.field)).toEqual(['maxTotalSpendUsd']);
     expect(first.mandate.minLiquidReserveUsd).toBe(0n);
     for (const answer of ['$150', '150', '150 dollars', 'at most $150.']) {
-      const second = await compile(answered(text, first.clarifications, answer));
+      const second = await compile(text, answered(first.clarifications, answer));
       expect(second.clarifications, answer).toEqual([]);
       expect(second.mandate.maxTotalSpendUsd, answer).toBe(15_000_000_000n);
     }
-    expect((await compile(answered(text, first.clarifications, 'as you like'))).clarifications).toHaveLength(1);
+    expect((await compile(text, answered(first.clarifications, 'as you like'))).clarifications).toHaveLength(1);
   });
 });

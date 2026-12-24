@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useReducer, useState, type FormEvent } from 'react';
 import {
   HaltReasonSchema,
   encodeJson,
   type AuditEntry,
-  type MandateDraft,
 } from '@marginpilot/core';
 import { api, connectRunEvents, parsePlanEvent, type ApiEvent, type ApiPlan, type ApiState } from './api.js';
 import { Attacks } from './attacks.js';
 import { budgetUsedPercent, formatHealth, formatUsd8, healthBand, remainingBudgetUsd8 } from './format.js';
+import { answersToSend, instructionReducer, startInstruction } from './instruction.js';
 
 const EXAMPLES = [
   "Protect my loans. Max $260. Don't touch my ETH. Keep $100 in reserve.",
@@ -82,10 +82,9 @@ export interface AppProps {
 
 export function App({ initialState, initialHalt, initialPlan }: AppProps) {
   const [state, setState] = useState<ApiState | null>(initialState ?? null);
-  const [draft, setDraft] = useState<MandateDraft | null>(null);
   const [plan, setPlan] = useState<ApiPlan | null>(initialPlan ?? null);
-  const [text, setText] = useState(EXAMPLES[0] ?? '');
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [instruction, change] = useReducer(instructionReducer, startInstruction(EXAMPLES[0] ?? ''));
+  const { text, draft, answers, inputs } = instruction;
   const [runId, setRunId] = useState<string | null>(initialState?.runId ?? null);
   const [events, setEvents] = useState<ApiEvent[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
@@ -147,12 +146,13 @@ export function App({ initialState, initialHalt, initialPlan }: AppProps) {
     return () => { left = true; clearTimeout(timer); close(); };
   }, [runId, refresh, streamTry]);
 
-  async function compile(instruction: string): Promise<void> {
-    if (!instruction.trim()) { setError('Write an instruction before asking for a mandate draft.'); return; }
+  async function compile(): Promise<void> {
+    if (!text.trim()) { setError('Write an instruction before asking for a mandate draft.'); return; }
     setBusy('compile'); setError(null); setNotice('');
     try {
-      const next = await api.compile(instruction);
-      setDraft(next); setAnswers({}); setPlan(null);
+      const sent = answersToSend(instruction);
+      const next = await api.compile(text, sent);
+      change({ type: 'drafted', revision: instruction.revision, answers: sent, draft: next }); setPlan(null);
       setNotice(next.clarifications.length > 0 ? 'Answer the open questions before signing.' : 'Draft ready. Review the limits before signing.');
     } catch (cause) { setError(errorText(cause)); }
     finally { setBusy(null); }
@@ -160,7 +160,7 @@ export function App({ initialState, initialHalt, initialPlan }: AppProps) {
 
   function onCompile(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    void compile(text);
+    void compile();
   }
 
   async function sign(): Promise<void> {
@@ -168,7 +168,7 @@ export function App({ initialState, initialHalt, initialPlan }: AppProps) {
     setBusy('sign'); setError(null);
     try {
       const confirmed = await api.confirmDemo(draft);
-      setDraft(null); setAnswers({});
+      change({ type: 'edit', text });
       setNotice(confirmed.simulated
         ? 'SIMULATED mandate activated. The vault limits are now the source of truth.'
         : `Mandate #${confirmed.mandateId} activated on chain. The deployed vault is now the enforcer.`);
@@ -202,7 +202,7 @@ export function App({ initialState, initialHalt, initialPlan }: AppProps) {
       })) as string;
       if (!/^0x[0-9a-fA-F]{130}$/.test(signature)) throw new Error('The wallet returned an unexpected signature.');
       const confirmed = await api.confirmWallet(draft, prepared.mandate, prepared.deadline, signature);
-      setDraft(null); setAnswers({});
+      change({ type: 'edit', text });
       setNotice(`Mandate #${confirmed.mandateId} signed by the browser wallet and activated on chain.`);
       await refresh();
     } catch (cause) { setError(errorText(cause)); }
@@ -232,6 +232,8 @@ export function App({ initialState, initialHalt, initialPlan }: AppProps) {
   const tokens = state?.tokens;
   const cap = mandate?.maxTotalSpendUsd ?? 0n;
   const spent = vault?.spentUsd8 ?? 0n;
+  // Drafting and signing work on the text as it was when they started.
+  const locked = busy === 'compile' || busy === 'sign' || busy === 'wallet';
   const running = state?.runState === 'EXECUTING' || state?.runState === 'PLANNING' || state?.runState === 'OBSERVING';
   const explorerBase = state?.explorerBase;
   const vaultLink = explorerAddress(explorerBase, state?.contracts?.vault ?? state?.vaultAddress ?? '');
@@ -288,13 +290,13 @@ export function App({ initialState, initialHalt, initialPlan }: AppProps) {
           <div className="composer">
             <p className="field-label">Try an instruction</p>
             <div className="chips" aria-label="Example instructions">
-              {EXAMPLES.map((example, index) => <button type="button" key={example} className="chip" onClick={() => setText(example)}>
+              {EXAMPLES.map((example, index) => <button type="button" key={example} className="chip" disabled={locked} onClick={() => change({ type: 'edit', text: example })}>
                 {index === 0 ? 'Protect both · $260 cap' : 'Scarce budget · $150 cap'}</button>)}
             </div>
             <form onSubmit={onCompile}>
               <label htmlFor="instruction">Your mandate instruction</label>
-              <textarea id="instruction" rows={4} maxLength={4_000} value={text} onChange={(event) => setText(event.target.value)} aria-describedby="instruction-hint" />
-              <p id="instruction-hint" className="hint">Drafting is advisory. Nothing is signed or sent on chain until you confirm.</p>
+              <textarea id="instruction" rows={4} maxLength={4_000} value={text} readOnly={locked} onChange={(event) => change({ type: 'edit', text: event.target.value })} aria-describedby="instruction-hint" />
+              <p id="instruction-hint" className="hint">Drafting is advisory. Nothing is signed or sent on chain until you confirm. A change of the text clears your answers and the draft.</p>
               <button type="submit" className="primary-button" disabled={busy !== null} aria-busy={busy === 'compile'}>
                 {busy === 'compile' ? 'Drafting limits…' : 'Draft mandate'}
               </button>
@@ -317,19 +319,19 @@ export function App({ initialState, initialHalt, initialPlan }: AppProps) {
               </dl>
               {draft.assumptions.length > 0 && <div className="assumptions"><h4>Assumptions filled in</h4><ul>{draft.assumptions.map((item) =>
                 <li key={`${item.field}-${item.value}`}><strong>{item.field}:</strong> {item.value} <span>({item.reason})</span></li>)}</ul></div>}
+              {answers.length > 0 && <div className="assumptions"><h4>Your answers</h4><ul>{answers.map((item) =>
+                <li key={item.question}>{item.question} <strong>{item.answer}</strong></li>)}</ul>
+                <button type="button" className="secondary-button" disabled={busy !== null} onClick={() => change({ type: 'edit', text })}>Clear answers and draft</button></div>}
               {draft.clarifications.length > 0 && <div className="clarifications" role="group" aria-label="Questions before signing">
-                <h4>Needs your decision</h4><p>Revise the instruction or answer these questions, then draft again.</p>
+                <h4>Needs your decision</h4><p>Answer these questions and draft again, or change the instruction and start over.</p>
                 {draft.clarifications.map((item) => <label key={item.field} htmlFor={`answer-${item.field}`}>
-                  {item.question}<input id={`answer-${item.field}`} value={answers[item.field] ?? ''}
-                    onChange={(event) => setAnswers((previous) => ({ ...previous, [item.field]: event.target.value }))} />
+                  {item.question}<input id={`answer-${item.field}`} value={inputs[item.field] ?? ''} maxLength={500} readOnly={locked}
+                    onChange={(event) => change({ type: 'answer', field: item.field, value: event.target.value })} />
                 </label>)}
                 <button type="button" className="secondary-button" disabled={busy !== null} onClick={() => {
-                  const completed = draft.clarifications.every((item) => answers[item.field]?.trim());
+                  const completed = draft.clarifications.every((item) => inputs[item.field]?.trim());
                   if (!completed) { setError('Answer each open question before redrafting.'); return; }
-                  // Keep the answers in the instruction: another question must not lose them.
-                  const instruction = `${text}\n${draft.clarifications.map((item) => `${item.question} ${answers[item.field]}`).join('\n')}`;
-                  setText(instruction);
-                  void compile(instruction);
+                  void compile();
                 }}>Redraft with answers</button>
               </div>}
               <details className="raw-details"><summary>Inspect raw mandate JSON</summary><pre>{JSON.stringify(encodeJson(draft.mandate), null, 2)}</pre></details>

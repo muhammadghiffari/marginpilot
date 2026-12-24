@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'vitest';
 
 import { ScriptedLlm } from '../src/llm/scripted.js';
-import { compileMandate, isDraftConfirmable } from '../src/mandate/compile.js';
+import { compileMandate, isDraftConfirmable, type OwnerAnswer } from '../src/mandate/compile.js';
 import { LOCAL_TEST_REGISTRY } from '../src/mandate/registry.js';
 
 const { tokens } = LOCAL_TEST_REGISTRY;
 const NOW = 1_700_000_000;
 
-async function read(text: string) {
-  const draft = await compileMandate(text, new ScriptedLlm([{ structured: {} }]), { registry: LOCAL_TEST_REGISTRY, nowSec: NOW });
+async function read(text: string, answers: OwnerAnswer[] = []) {
+  const draft = await compileMandate(text, new ScriptedLlm([{ structured: {} }]), { registry: LOCAL_TEST_REGISTRY, nowSec: NOW }, answers);
   const { mandate } = draft;
   return {
     draft,
@@ -27,7 +27,7 @@ const withBudget = (text: string) => read(`Budget $200. ${text}`);
 async function answer(text: string, field: string, reply: string) {
   const question = (await read(text)).draft.clarifications.find((entry) => entry.field.startsWith(field))?.question;
   expect(question, `${field} for ${text}`).toBeDefined();
-  return read(`${text}\n${question} ${reply}`);
+  return read(text, [{ question: question ?? '', answer: reply }]);
 }
 
 describe('borrow: anything after the verb, or anything else that is not understood, gives a question', () => {

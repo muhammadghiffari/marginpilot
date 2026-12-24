@@ -72,7 +72,29 @@ def main() -> None:
         hfs = page.locator(".hf-pill strong")
         expect(hfs.first).to_have_text("0.943", timeout=30_000)
 
-        # 4. Draft and sign the mandate with the server owner key.
+        # 4a. Questions: answers stay apart from the text for two rounds, and an edit clears them and the draft.
+        box = page.get_by_label("Your mandate instruction")
+        example = box.input_value()
+        sign = page.get_by_role("button", name="Sign & activate · owner key")
+        questions = page.get_by_role("group", name="Questions before signing")
+        asked = "Protect my loans. At most $300 per action."
+        box.fill(asked)
+        page.get_by_role("button", name="Draft mandate").click()
+        for answer in ("$200", "$50"):
+            expect(questions.get_by_role("textbox")).to_have_count(1, timeout=30_000)
+            expect(questions.get_by_role("textbox")).to_have_value("")
+            expect(sign).to_be_disabled()
+            questions.get_by_role("textbox").fill(answer)
+            page.get_by_role("button", name="Redraft with answers").click()
+            expect(page.locator(".assumptions li strong", has_text=answer).first).to_be_visible(timeout=30_000)
+        expect(sign).to_be_enabled(timeout=30_000)
+        expect(box).to_have_value(asked)
+        box.fill(asked + " Do not borrow.")
+        expect(sign).to_have_count(0)
+        expect(page.get_by_text("Your answers")).to_have_count(0)
+        box.fill(example)
+
+        # 4b. Draft and sign the mandate with the server owner key.
         page.get_by_role("button", name="Draft mandate").click()
         expect(page.get_by_text("DRAFT · NOT SIGNED").first).to_be_visible(timeout=30_000)
         page.get_by_role("button", name="Sign & activate · owner key").click(timeout=90_000)

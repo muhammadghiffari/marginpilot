@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
 import { ScriptedLlm } from '../src/llm/scripted.js';
-import { compileMandate, isDraftConfirmable } from '../src/mandate/compile.js';
+import { compileMandate, isDraftConfirmable, type OwnerAnswer } from '../src/mandate/compile.js';
 import { LOCAL_TEST_REGISTRY } from '../src/mandate/registry.js';
 
-const compile = (text: string) => compileMandate(text, new ScriptedLlm([{ structured: {} }]), { registry: LOCAL_TEST_REGISTRY, nowSec: 1_700_000_000 });
+const compile = (text: string, answers: OwnerAnswer[] = []) => compileMandate(text, new ScriptedLlm([{ structured: {} }]), { registry: LOCAL_TEST_REGISTRY, nowSec: 1_700_000_000 }, answers);
+const one = (asked: string | undefined, answer: string): OwnerAnswer => ({ question: asked ?? '', answer });
 const question = (clause: string) => `This is not included: "${clause}". Continue without it? Answer yes, or write it in another way:`;
 
 /** Text, and the words that the question must quote. */
@@ -49,14 +50,14 @@ describe('every clause that is not understood gives a question that quotes it', 
     expect(first.clarifications).toEqual([
       { field: 'notIncluded1', question: question('only pool 1') }, { field: 'notIncluded2', question: question('only on mondays') },
     ]);
-    expect((await compile(`${text}\n${question('only pool 1')} yes`)).clarifications).toEqual([{ field: 'notIncluded1', question: question('only on mondays') }]);
-    const done = await compile(`${text}\n${question('only pool 1')} yes\n${question('only on mondays')} Yes.`);
+    expect((await compile(text, [one(question('only pool 1'), 'yes')])).clarifications).toEqual([{ field: 'notIncluded1', question: question('only on mondays') }]);
+    const done = await compile(text, [one(question('only pool 1'), 'yes'), one(question('only on mondays'), 'Yes.')]);
     expect(isDraftConfirmable(done)).toBe(true);
   });
 
   test('an answer in other words is used; one that is not understood, or says nothing, asks again', async () => {
     const text = 'Budget $500. At most a tenth per action.';
-    const reply = (answer: string) => compile(`${text}\n${question('at most a tenth per action')} ${answer}`);
+    const reply = (answer: string) => compile(text, [one(question('at most a tenth per action'), answer)]);
     const done = await reply('at most $50 per action');
     expect(done.clarifications).toEqual([]);
     expect(done.mandate.maxPerActionUsd).toBe(5_000_000_000n);
@@ -67,7 +68,7 @@ describe('every clause that is not understood gives a question that quotes it', 
 
   test('"continue without it" for a refusal does not turn into a permission by itself', async () => {
     const text = 'Budget $500. You can borrow. No.';
-    const draft = await compile(`${text}\n${question('no')} yes`);
+    const draft = await compile(text, [one(question('no'), 'yes')]);
     expect(draft.clarifications.map((entry) => entry.field)).toEqual(['allowBorrow']);
     expect(draft.mandate.allowBorrow).toBe(false);
   });
@@ -75,16 +76,16 @@ describe('every clause that is not understood gives a question that quotes it', 
   test('extra words in an answer to another question are not lost', async () => {
     const budget = (await compile('Protect my loans.')).clarifications[0]?.question;
     for (const answer of ['$150. Only pool 1.', 'at most $150 for 2 hours', 'at most $150, at most $50 per action']) {
-      expect((await compile(`Protect my loans.\n${budget} ${answer}`)).clarifications.map((entry) => entry.field), answer).toEqual(['maxTotalSpendUsd']);
+      expect((await compile('Protect my loans.', [one(budget, answer)])).clarifications.map((entry) => entry.field), answer).toEqual(['maxTotalSpendUsd']);
     }
     const lock = (await compile('Budget $500. Keep my coins safe.')).clarifications[0]?.question;
-    expect((await compile(`Budget $500. Keep my coins safe.\n${lock} mWETH, only on Mondays`)).clarifications.map((entry) => entry.field)).toEqual(['lockedTokens']);
+    expect((await compile('Budget $500. Keep my coins safe.', [one(lock, 'mWETH, only on Mondays')])).clarifications.map((entry) => entry.field)).toEqual(['lockedTokens']);
   });
 
   test('a long text can be answered although the questions repeat it', async () => {
     const text = `Budget $500. ${Array.from({ length: 90 }, (_, index) => `Remember my wish number ${index}.`).join(' ')}`;
     const first = await compile(text);
-    const done = await compile(`${text}\n${first.clarifications.map((entry) => `${entry.question} yes`).join('\n')}`);
+    const done = await compile(text, first.clarifications.map((entry) => one(entry.question, 'yes')));
     expect(done.clarifications).toEqual([]);
   });
 });
