@@ -29,7 +29,7 @@ import {
 } from '../runtime.js';
 import { Cooldown, SECURITY_HEADERS, originAllowed } from './guards.js';
 import { RunStore, formatSse } from './events.js';
-import { VisitorStore, type Visitor, type VisitorOptions } from './visitors.js';
+import { TooManyVisitorsError, VisitorStore, type Visitor, type VisitorOptions } from './visitors.js';
 
 const CompileBody = z.object({ text: z.string().min(1).max(4_000) }).strict();
 const Uint256String = z
@@ -135,10 +135,22 @@ export interface BuildServerOptions {
   /** Concurrent SSE connections: total and per IP. */
   sseMaxConnections?: number;
   sseMaxPerIp?: number;
+  /**
+   * With visitors, run and stream limits count per visitor. One address (an office, a jury on
+   * one Wi-Fi) may use this many times as much.
+   */
+  addressFactor?: number;
+  /** With visitors: new ones from one address at once. After that, one more every 10 seconds. */
+  newVisitorCapacity?: number;
 }
 
 function sendJson(reply: FastifyReply, status: number, value: unknown): FastifyReply {
   return reply.code(status).type('application/json; charset=utf-8').send(JSON.stringify(encodeJson(value)));
+}
+
+function tooMany(reply: FastifyReply, error: string, retryAfterSeconds: number): FastifyReply {
+  if (Number.isFinite(retryAfterSeconds)) reply.header('Retry-After', String(retryAfterSeconds));
+  return sendJson(reply, 429, { error });
 }
 
 function zodMessage(error: z.ZodError): { error: string; fields: string[] } {
@@ -204,7 +216,9 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   const shared: Visitor = { runtime: deployment, runs: new RunStore() };
   const visitorOf = (request: FastifyRequest, reply: FastifyReply): Visitor => {
     if (!store) return shared;
-    const { visitor, setCookie } = store.resolve(request.headers.cookie, request.protocol === 'https');
+    const { visitor, setCookie } = store.resolve(
+      request.headers.cookie, request.protocol === 'https', () => newVisitors.take(ipOf(request)),
+    );
     if (setCookie) reply.header('Set-Cookie', setCookie);
     return visitor;
   };
@@ -215,8 +229,18 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   };
   // Rate limits are always on: compile can cost an LLM call and run spends
   // executor gas. Demo mode uses the same buckets with the configured caps.
-  const limiter = new TokenBucket(options.rateLimitCapacity ?? 120, options.rateLimitRefillPerSecond ?? 2);
-  const runLimiter = new TokenBucket(options.runLimitCapacity ?? 20, options.runLimitRefillPerSecond ?? 1 / 3_600);
+  const factor = store ? options.addressFactor ?? 10 : 1;
+  const limiter = new TokenBucket((options.rateLimitCapacity ?? 120) * factor, (options.rateLimitRefillPerSecond ?? 2) * factor);
+  const runCapacity = options.runLimitCapacity ?? 20;
+  const runRefill = options.runLimitRefillPerSecond ?? (store ? 1 / 60 : 1 / 3_600); // a simulated run spends nothing
+  const runLimiter = new TokenBucket(runCapacity * factor, runRefill * factor);
+  const newVisitors = new TokenBucket(options.newVisitorCapacity ?? 100, 1 / 10);
+  const ownLimits = new WeakMap<Visitor, { runs: TokenBucket; streams: number }>();
+  const ownLimitsOf = (visitor: Visitor) => {
+    let own = ownLimits.get(visitor);
+    if (!own) ownLimits.set(visitor, own = { runs: new TokenBucket(runCapacity, runRefill), streams: 0 });
+    return own;
+  };
   const staticDir =
     options.staticDir ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../../web/dist');
 
@@ -224,8 +248,9 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   const runCooldown = new Cooldown(options.runCooldownMs ?? 0);
   const pauseCooldown = new Cooldown(options.pauseCooldownMs ?? 0);
   const resetCooldown = new Cooldown(options.resetCooldownMs ?? 0);
-  const sseTotalMax = options.sseMaxConnections ?? 100;
-  const ssePerIpMax = options.sseMaxPerIp ?? 5;
+  const sseTotalMax = options.sseMaxConnections ?? (store ? 500 : 100);
+  const sseOwnMax = options.sseMaxPerIp ?? 5;
+  const ssePerIpMax = sseOwnMax * factor;
   const sseByIp = new Map<string, number>();
   let sseTotal = 0;
 
@@ -255,6 +280,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof z.ZodError) return sendJson(reply, 400, zodMessage(error));
+    if (error instanceof TooManyVisitorsError) return tooMany(reply, 'TooManyVisitors', 10);
     if (error instanceof DraftHasClarificationsError) {
       return sendJson(reply, 409, { error: 'ClarificationsRequired', fields: error.fields });
     }
@@ -343,23 +369,27 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.post('/api/run', async (request, reply) => {
-    const { runtime, runs } = visitorOf(request, reply);
+    const visitor = visitorOf(request, reply);
+    const { runtime, runs } = visitor;
     const body = RunBody.parse(request.body);
-    if (runs.all().some((run) => run.active)) {
-      return sendJson(reply, 409, { error: 'RunAlreadyActive', runId: runs.latest()?.runId });
+    if (visitor.starting || runs.all().some((run) => run.active)) {
+      const latest = runs.latest();
+      return sendJson(reply, 409, { error: 'RunAlreadyActive', ...(latest ? { runId: latest.runId } : {}) });
     }
     const waitMs = runCooldown.remainingMs();
-    if (waitMs > 0) {
-      reply.header('Retry-After', String(Math.ceil(waitMs / 1_000)));
-      return sendJson(reply, 429, { error: 'RunCooldown' });
-    }
-    if (runLimiter && !runLimiter.take(ipOf(request))) {
-      return sendJson(reply, 429, { error: 'RunRateLimitExceeded' });
+    if (waitMs > 0) return tooMany(reply, 'RunCooldown', Math.ceil(waitMs / 1_000));
+    if (!ownLimitsOf(visitor).runs.take('') || !runLimiter.take(ipOf(request))) {
+      return tooMany(reply, 'RunRateLimitExceeded', Math.ceil(1 / runRefill));
     }
     if (options.minExecutorBalanceWei !== undefined) {
-      const balance = await runtime.executorBalance();
-      if (balance !== null && balance < options.minExecutorBalanceWei) {
-        return sendJson(reply, 503, { error: 'ExecutorLowBalance' });
+      visitor.starting = true; // nobody else may start while this one waits for the answer
+      try {
+        const balance = await runtime.executorBalance();
+        if (balance !== null && balance < options.minExecutorBalanceWei) {
+          return sendJson(reply, 503, { error: 'ExecutorLowBalance' });
+        }
+      } finally {
+        visitor.starting = false;
       }
     }
     runCooldown.mark();
@@ -376,17 +406,18 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.get('/api/run/:id/events', async (request, reply) => {
-    const { runs } = visitorOf(request, reply);
+    const visitor = visitorOf(request, reply);
     const params = RunParams.parse(request.params);
-    const session = runs.get(params.id);
+    const session = visitor.runs.get(params.id);
     if (!session) return sendJson(reply, 404, { error: 'RunNotFound' });
 
+    const own = ownLimitsOf(visitor);
     const perIp = sseByIp.get(ipOf(request)) ?? 0;
-    if (sseTotal >= sseTotalMax || perIp >= ssePerIpMax) {
-      reply.header('Retry-After', '5');
-      return sendJson(reply, 429, { error: 'TooManyStreams' });
+    if (sseTotal >= sseTotalMax || own.streams >= sseOwnMax || perIp >= ssePerIpMax) {
+      return tooMany(reply, 'TooManyStreams', 5);
     }
     sseTotal += 1;
+    own.streams += 1;
     sseByIp.set(ipOf(request), perIp + 1);
     reply.hijack();
     reply.raw.writeHead(200, {
@@ -406,6 +437,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       if (!released) {
         released = true;
         sseTotal -= 1;
+        own.streams -= 1;
         const left = (sseByIp.get(ipOf(request)) ?? 1) - 1;
         if (left <= 0) sseByIp.delete(ipOf(request)); else sseByIp.set(ipOf(request), left);
       }

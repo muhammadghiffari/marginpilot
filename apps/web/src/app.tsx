@@ -93,8 +93,10 @@ export function App({ initialState, initialHalt }: AppProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [streamTry, setStreamTry] = useState(0);
 
-  const refresh = useCallback(async () => {
+  /** Returns the run the server knows now, or undefined if it did not answer. */
+  const refresh = useCallback(async (): Promise<string | null | undefined> => {
     setRefreshing(true);
     try {
       const next = await api.state();
@@ -102,8 +104,10 @@ export function App({ initialState, initialHalt }: AppProps) {
       if (next.runId === null) { setPlan(null); setEvents([]); setAudit([]); setHalt(null); }
       setRunId(next.runId);
       setError(null);
+      return next.runId;
     } catch (cause) {
       setError(`Could not refresh chain state. ${errorText(cause)}`);
+      return undefined;
     } finally {
       setRefreshing(false);
     }
@@ -113,6 +117,16 @@ export function App({ initialState, initialHalt }: AppProps) {
 
   useEffect(() => {
     if (!runId) return;
+    let left = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The stream is gone. Ask until the server answers, then open it again or show the clean state.
+    const recover = async (waitMs: number) => {
+      const known = await refresh();
+      if (known === null) setNotice('The demo server restarted, or this run is gone. The page shows the current state.');
+      if (left || known === null) return;
+      if (known === undefined) timer = setTimeout(() => void recover(Math.min(waitMs * 2, 10_000)), waitMs);
+      else if (known === runId) timer = setTimeout(() => setStreamTry((count) => count + 1), 5_000);
+    };
     const close = connectRunEvents(runId, (event) => {
       setEvents((previous) => previous.some((item) => item.seq === event.seq) ? previous : [...previous, event]);
       if (event.type === 'plan') setPlan(parsePlanEvent(event.payload));
@@ -128,9 +142,9 @@ export function App({ initialState, initialHalt }: AppProps) {
         }
       }
     }, (cause) => setError(cause.message), () => setError((current) => current?.startsWith('Live updates were interrupted') ? null : current),
-    () => { setNotice('The demo server restarted, or this run is gone. The page shows the current state.'); void refresh(); });
-    return close;
-  }, [runId, refresh]);
+    () => void recover(1_000));
+    return () => { left = true; clearTimeout(timer); close(); };
+  }, [runId, refresh, streamTry]);
 
   async function compile(instruction: string): Promise<void> {
     if (!instruction.trim()) { setError('Write an instruction before asking for a mandate draft.'); return; }

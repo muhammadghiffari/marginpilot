@@ -1,0 +1,14 @@
+Read on 2026-12-24 with eth_getTransactionReceipt and eth_getCode, chain 11155111 (Ethereum Sepolia).
+Transactions: 0x756b52c8f4292c6ef918331d84fa710a31616cf8955faa588eabd82634016e04 | 0xadb2d86c3906fe9a8ec4d5f108732866817160e545becc0ac8078830d5df5fb9
+
+https://ethereum-sepolia-rpc.publicnode.com 
+  chain 0xaa36a7 head 12399957 vault code bytes 9923 
+  not found | not found
+https://sepolia.drpc.org 
+  chain 0xaa36a7 head 12399957 vault code bytes 9923 
+  status 0x1 block 11964382 to 0xd7fc116f1acae8ce017114ad7e41f132a998743c | status 0x1 block 11964383 to 0xd7fc116f1acae8ce017114ad7e41f132a998743c
+https://sepolia.gateway.tenderly.co 
+  chain 0xaa36a7 head 12399956 vault code bytes 9923 
+  status 0x1 block 11964382 to 0xd7fc116f1acae8ce017114ad7e41f132a998743c | status 0x1 block 11964383 to 0xd7fc116f1acae8ce017114ad7e41f132a998743c
+
+ethereum-sepolia-rpc.publicnode.com did not return these two receipts (it knows the vault code). The other two nodes did. Three more nodes gave no usable answer.

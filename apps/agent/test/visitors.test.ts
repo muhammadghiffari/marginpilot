@@ -122,7 +122,7 @@ describe('public simulation: each visitor has their own demo', () => {
   });
 
   test('behind the proxy, limits use the address the proxy saw, not one the visitor wrote', async () => {
-    const app = await publicDemo({ trustProxy: true, rateLimitCapacity: 1, rateLimitRefillPerSecond: 0 });
+    const app = await publicDemo({ trustProxy: true, addressFactor: 1, rateLimitCapacity: 1, rateLimitRefillPerSecond: 0 });
     const ask = async (client: string, forged: string) => (await app.inject({
       url: '/api/state', headers: { 'fly-client-ip': client, 'x-forwarded-for': `${forged}, ${client}, 198.51.100.1` },
     })).statusCode;
@@ -130,6 +130,80 @@ describe('public simulation: each visitor has their own demo', () => {
     expect(await ask('203.0.113.5', '2.2.2.2')).toBe(429);
     expect(await ask('203.0.113.6', '1.1.1.1')).toBe(200);
   });
+});
+
+describe('many people behind one address', () => {
+  test('each visitor has their own number of runs, with a higher limit for the address', async () => {
+    const app = await publicDemo({ runLimitCapacity: 2, runLimitRefillPerSecond: 0, addressFactor: 2 });
+    const runs = async (browser: Browser, count: number) => { for (let i = 0; i < count; i += 1) await browser.runToEnd(); };
+    const refused = async (browser: Browser) => (await browser.send('POST', '/api/run', { autoExecute: true })).statusCode;
+    const [a, b, c] = [new Browser(app), new Browser(app), new Browser(app)];
+    await runs(a, 2);
+    expect(await refused(a)).toBe(429);
+    await runs(b, 2); // the same address: not stopped by the runs of a
+    await c.state();
+    expect(await refused(c)).toBe(429); // 2 x 2 runs for the whole address
+  });
+
+  test('each visitor has their own number of live streams, with a higher limit for the address', async () => {
+    const app = await publicDemo({ sseMaxPerIp: 1, addressFactor: 2 });
+    const base = await app.listen({ port: 0, host: '127.0.0.1' });
+    const open = async (browser: Browser, runId: string) => {
+      const stream = await fetch(`${base}/api/run/${runId}/events`, { headers: { cookie: browser.cookie } });
+      if (stream.status !== 200) await stream.body?.cancel();
+      return stream;
+    };
+    const [a, b, c] = [new Browser(app), new Browser(app), new Browser(app)];
+    const ids = [await a.runToEnd(), await b.runToEnd(), await c.runToEnd()] as const;
+    const first = await open(a, ids[0]);
+    expect(first.status).toBe(200);
+    expect((await open(a, ids[0])).status).toBe(429);
+    const second = await open(b, ids[1]);
+    expect(second.status).toBe(200);
+    expect((await open(c, ids[2])).status).toBe(429);
+    await first.body?.cancel();
+    await new Promise((done) => setTimeout(done, 100));
+    expect((await open(c, ids[2])).status).toBe(200); // a closed stream gives its place back
+    await second.body?.cancel();
+  });
+
+  test('one address cannot fill the memory with new visitors', async () => {
+    const app = await publicDemo({ newVisitorCapacity: 2 });
+    const known = new Browser(app);
+    await known.state();
+    expect((await app.inject('/api/state')).statusCode).toBe(200);
+    expect((await app.inject('/api/state')).json()).toMatchObject({ error: 'TooManyVisitors' });
+    expect((await known.send('GET', '/api/state')).statusCode).toBe(200);
+  });
+
+  test('without the proxy setting, a visitor cannot choose their own address', async () => {
+    const app = await publicDemo({ addressFactor: 1, rateLimitCapacity: 1, rateLimitRefillPerSecond: 0 });
+    const ask = async (forged: string) => (await app.inject({ url: '/api/health', headers: { 'fly-client-ip': forged } })).statusCode;
+    expect(await ask('203.0.113.5')).toBe(200);
+    expect(await ask('203.0.113.6')).toBe(429);
+  });
+});
+
+test('two starts at the same moment: only one run begins, also while the balance is read', async () => {
+  const runtime = new DemoRuntime();
+  runtime.executorBalance = async () => { await new Promise((done) => setTimeout(done, 50)); return 10n; };
+  const app = await buildServer({ demoMode: true, runtime, runLimitCapacity: 100, runCooldownMs: 30_000, minExecutorBalanceWei: 1n });
+  apps.push(app);
+  const start = () => app.inject({ method: 'POST', url: '/api/run', payload: { autoExecute: true } });
+  const codes = (await Promise.all([start(), start()])).map((response) => response.statusCode);
+  expect(codes.sort()).toEqual([202, 409]);
+});
+
+test('a start that is refused for a low balance does not block the next one', async () => {
+  const runtime = new DemoRuntime();
+  let balance = 0n;
+  runtime.executorBalance = async () => balance;
+  const app = await buildServer({ demoMode: true, runtime, runLimitCapacity: 100, minExecutorBalanceWei: 1n });
+  apps.push(app);
+  const start = async () => (await app.inject({ method: 'POST', url: '/api/run', payload: { autoExecute: true } })).statusCode;
+  expect(await start()).toBe(503);
+  balance = 1n;
+  expect(await start()).toBe(202);
 });
 
 test('one run at a time: a second run is refused while the first is still working', async () => {

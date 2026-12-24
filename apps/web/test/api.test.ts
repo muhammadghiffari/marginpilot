@@ -20,6 +20,15 @@ describe('API boundary serialization', () => {
 });
 
 describe('API error handling', () => {
+  test('a limit says how long to wait', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"RunRateLimitExceeded"}', {
+      status: 429, headers: { 'Retry-After': '60' },
+    })));
+    await expect(api.run()).rejects.toThrow(/many runs.*60 seconds/i);
+    vi.unstubAllGlobals();
+    expect(new ApiRequestError(429, 'RateLimitExceeded').message).toBe('Too many requests. Wait a moment and retry.');
+  });
+
   test('a non-JSON error response becomes an ApiRequestError, not a raw parse error', async () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response('<html>Bad gateway</html>', { status: 502 })) as typeof fetch;

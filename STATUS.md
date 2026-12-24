@@ -1,8 +1,8 @@
 # STATUS (update at the end of every task; agents load this each session)
 
 ## HANDOFF 2026-12-24 (public demo; read this block first)
-**State.** Branch `final/public-demo`, local only, not pushed. `docs/PLAN.md` tasks 1 to 5 are done as far as this computer allows; proof per task in `docs/PROGRESS.md`, decisions D-049 to D-058.
-**Tests.** 92 core + 149 agent + 13 web + 8 eval = 262 passed. Forge tests **not run** (no Foundry here); last green record is 2026-10-28.
+**State.** Branch `final/public-demo`, local only, not pushed. `docs/PLAN.md` tasks 1 to 5 are done as far as this computer allows; proof per task in `docs/PROGRESS.md`, decisions D-049 to D-060.
+**Tests.** 92 core + 156 agent + 14 web + 8 eval = 270 passed. Forge tests **not run** (no Foundry here); last green record is 2026-10-28.
 **New.** CI file, three visible attacks, `live-run` command with a $1 cap (never run with a real model), one simulated market per visitor, container and `fly.toml`, new README.
 **Owner steps.** `docs/HUMAN.md`: Forge tests, push and pull request, model key, hosting.
 **Replaces in the block below:** next tasks 5, 10 and CI. The Fly env list below is for a Sepolia deployment; the public demo is a simulation and needs **no** secrets.

@@ -380,6 +380,8 @@ export class RescueOrchestrator {
           const snapshot = await this.observe(true);
           const notes = this.marketNotes();
           const patterns = [...new Set(notes.flatMap((note) => detectInjection(note).map((finding) => finding.id)))];
+          // Known patterns are only a hint, so every outside note is logged. The text itself is not.
+          if (notes.length > 0) this.auditLog.append('market-note.untrusted', { count: notes.length, patterns });
           if (patterns.length > 0) this.auditLog.append('injection.suspected', { source: 'market-note', patterns });
           return {
             ok: true,

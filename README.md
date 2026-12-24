@@ -37,20 +37,20 @@ Every browser gets its own simulated market. The agent in the demo is a **script
 |---|---|
 | The vault refuses a forbidden action, an amount over budget and a wrong address | [`attacks.test.ts`](apps/agent/test/attacks.test.ts) in the simulated vault; the same rules in Solidity: [`MandateVault.t.sol`](contracts/test/MandateVault.t.sol) (`test_T01_…`, `test_T02_…`, `test_Execute_Check09_…`) |
 | The simulated vault applies the checks in the same order as the contract | [`policy.test.ts`](packages/core/test/policy.test.ts), [`MandateVault.sol`](contracts/src/MandateVault.sol) |
-| A real test network has run it: two rescues of $86.57 and $163.59 on Ethereum Sepolia, driven from the page | Transactions [1](https://sepolia.etherscan.io/tx/0x756b52c8f4292c6ef918331d84fa710a31616cf8955faa588eabd82634016e04) and [2](https://sepolia.etherscan.io/tx/0xadb2d86c3906fe9a8ec4d5f108732866817160e545becc0ac8078830d5df5fb9), read again from two public nodes on 2026-12-24; [13 receipts](evidence/sepolia-ui-e2e-20261022.json) |
+| A real test network has run it: two rescues of $86.57 and $163.59 on Ethereum Sepolia, driven from the page | Transactions [1](https://sepolia.etherscan.io/tx/0x756b52c8f4292c6ef918331d84fa710a31616cf8955faa588eabd82634016e04) and [2](https://sepolia.etherscan.io/tx/0xadb2d86c3906fe9a8ec4d5f108732866817160e545becc0ac8078830d5df5fb9), [read again from two public nodes](docs/evidence/sepolia-receipts-2026-12-24.txt) on 2026-12-24; [13 receipts](evidence/sepolia-ui-e2e-20261022.json) |
 | Contract refusals were also recorded as transactions, on a local chain | [`TESTNET-EVIDENCE.md`](evidence/TESTNET-EVIDENCE.md), R1 to R6 |
 | No answer, broken JSON or a timeout from the model leads to no action | [`live-run.test.ts`](apps/agent/test/live-run.test.ts), with a **fake** model |
-| Hidden instructions in market data reach the agent only as marked, untrusted text, and are logged | [`attacks.test.ts`](apps/agent/test/attacks.test.ts) |
+| Hidden instructions in market data reach the agent only as marked, untrusted text. The log says that such a note was there, without its text | [`attacks.test.ts`](apps/agent/test/attacks.test.ts) |
 | A transaction with an unknown result is checked, never sent again | [`orchestrator.test.ts`](apps/agent/test/orchestrator.test.ts), [`ledger.test.ts`](packages/core/test/ledger.test.ts) |
-| Two visitors do not mix, and the page recovers when the server restarts | [`visitors.test.ts`](apps/agent/test/visitors.test.ts), [`browser_demo.py`](apps/web/test/browser_demo.py) at 390 and 1440 px |
+| Two visitors do not mix, and the page recovers when the server restarts, also behind a proxy | [`visitors.test.ts`](apps/agent/test/visitors.test.ts), [`browser_demo.py`](apps/web/test/browser_demo.py) at 390 and 1440 px |
 | Each log entry is chained to the one before it with a hash | [`audit-redact.test.ts`](packages/core/test/audit-redact.test.ts) |
-| On 500 made-up two-loan cases the planner loses $13.92 less on average than a simple rule (95% interval $10.40 to $17.62). It wins 118, ties 158 and **loses 224** cases | [Evaluation](eval/results/2026-10-20T09-44-04-427Z/summary.md), same numbers when repeated on 2026-12-24 with `pnpm eval:run -- --part 1 --seed 1` |
+| On 500 made-up two-loan cases the planner loses $13.92 less on average than a simple rule (95% interval $10.40 to $17.62). It wins 118, ties 158 and **loses 224** cases | [Evaluation](eval/results/2026-10-20T09-44-04-427Z/summary.md), [same numbers when repeated](docs/evidence/eval-part1-repeat-2026-12-24.md) on 2026-12-24 with `pnpm eval:run -- --part 1 --seed 1` |
 
-**Tests:** 262 TypeScript tests pass (92 core, 149 agent, 13 web, 8 evaluation). The contract tests were last recorded green on 2026-10-28 (149 tests) and were **not run again** in December, because Foundry was missing: see [the check results](docs/evidence/README.md).
+**Tests:** 270 TypeScript tests pass (92 core, 156 agent, 14 web, 8 evaluation). The contract tests were last recorded green on 2026-10-28 (149 tests) and were **not run again** in December, because Foundry was missing: see [the check results](docs/evidence/README.md).
 
 ## Not shown yet, and not claimed
 
-- **No run with a real model.** The command is ready (`pnpm --filter @marginpilot/agent live-run`, at most 1 US dollar), but it needs the owner's key: [steps](docs/HUMAN.md).
+- **No run with a real model.** The command is ready (`pnpm --filter @marginpilot/agent live-run`, it stops before a call that could pass 1 US dollar), but it needs the owner's key: [steps](docs/HUMAN.md).
 - No real MetaMask signature. The wallet path is tested with test keys only.
 - No real lending protocol, no main network, no real funds, and no security audit. Do not use it with real money.
 

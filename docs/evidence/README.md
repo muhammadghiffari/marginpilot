@@ -3,8 +3,12 @@
 | File | What it shows |
 |---|---|
 | `verify-all-2026-12-24.txt` | `scripts/verify-all.sh` in a fresh clone at commit `64bf8e6`: green for everything except the contract tests, which did not run |
+| `verify-all-final-2026-12-24.txt` | The same script in a fresh clone of the finished work: 270 TypeScript tests, contract tests skipped |
+| `sepolia-receipts-2026-12-24.txt` | The two rescue transactions, read again from public nodes |
+| `eval-part1-repeat-2026-12-24.md` | The evaluation, repeated: the same numbers as on 2026-10-20 |
+| `attacks-1440.png` | The third attack in the simulated demo |
 
-`STATUS.md` says 375 tests. What this run shows:
+`STATUS.md` said 375 tests. What this run shows:
 
 | Suite | Claimed | Result here |
 |---|---|---|

@@ -146,7 +146,7 @@ export class ApiRequestError extends Error {
               : code === 'ChainTransactionFailed'
                 ? 'The chain transaction was broadcast but not confirmed. Check the explorer before retrying.'
                 : status === 429
-                  ? 'Too many requests. Wait a moment and retry.'
+                  ? tooManyMessage(code, details)
                   : status >= 500
                     ? 'The service is unavailable. Your draft is saved here; retry shortly.'
                     : `The request could not be completed (${code}).`,
@@ -156,6 +156,12 @@ export class ApiRequestError extends Error {
 
 function isAddress(value: unknown): value is string {
   return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value);
+}
+
+function tooManyMessage(code: string, details: Record<string, unknown>): string {
+  const what = code.startsWith('Run') ? 'Too many runs' : 'Too many requests';
+  const seconds = details.retryAfterSeconds;
+  return typeof seconds === 'number' ? `${what}. Try again in ${seconds} seconds.` : `${what}. Wait a moment and retry.`;
 }
 
 /** Say which account signed and which one owns the vault, so a wrong wallet is obvious. */
@@ -185,7 +191,11 @@ async function request<T>(url: string, schema: { parse(input: unknown): unknown 
   if (response.ok && body === null) throw new ApiRequestError(502, 'InvalidResponse');
   if (!response.ok) {
     const error = z.object({ error: z.string() }).passthrough().safeParse(body);
-    const details = error.success ? (error.data as Record<string, unknown>) : {};
+    const wait = Number(response.headers.get('Retry-After') ?? Number.NaN);
+    const details = {
+      ...(error.success ? (error.data as Record<string, unknown>) : {}),
+      ...(wait > 0 ? { retryAfterSeconds: wait } : {}),
+    };
     throw new ApiRequestError(response.status, error.success ? error.data.error : 'Unknown', details);
   }
   return schema.parse(body) as T;
@@ -248,7 +258,8 @@ export function connectRunEvents(
   };
   source.onerror = () => {
     interrupted = true;
-    // CLOSED: the server answered, but it does not know this run any more. The browser will not retry.
+    // CLOSED: an answer came, but not a stream (run unknown, too many streams, or a proxy error).
+    // The browser will not retry by itself.
     if (source.readyState === EventSource.CLOSED && onGone) { onGone(); return; }
     onError(new Error('Live updates were interrupted. Refresh state or reconnect.'));
   };

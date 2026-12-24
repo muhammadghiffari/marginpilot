@@ -15,7 +15,11 @@ export interface VisitorOptions {
 export interface Visitor {
   runtime: AgentRuntime;
   runs: RunStore;
+  /** A run is being started: closes the gap between the check and the new run. */
+  starting?: boolean;
 }
+
+export class TooManyVisitorsError extends Error {}
 
 const COOKIE = 'mp_visitor';
 
@@ -30,7 +34,7 @@ export class VisitorStore {
   }
 
   /** The visitor of this cookie header, or a new one plus the cookie to set. */
-  resolve(cookieHeader: string | undefined, secure: boolean): { visitor: Visitor; setCookie?: string } {
+  resolve(cookieHeader: string | undefined, secure: boolean, mayCreate: () => boolean): { visitor: Visitor; setCookie?: string } {
     const now = this.now();
     for (const [id, visitor] of this.visitors) {
       if (now - visitor.seen <= (this.options.idleMs ?? 30 * 60_000)) break;
@@ -44,6 +48,7 @@ export class VisitorStore {
       this.visitors.set(id, known);
       return { visitor: known };
     }
+    if (!mayCreate()) throw new TooManyVisitorsError();
     while (this.visitors.size >= (this.options.max ?? 500)) {
       this.visitors.delete(this.visitors.keys().next().value as string);
     }

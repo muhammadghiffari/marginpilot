@@ -32,7 +32,6 @@ async function main() {
       rateLimitCapacity: config.rateLimitCapacity,
       rateLimitRefillPerSecond: config.rateLimitRefillPerSecond,
       runLimitCapacity: config.runLimitCapacity,
-      runLimitRefillPerSecond: config.runLimitRefillPerSecond,
     });
     await app.listen({ port: config.port, host: config.host });
     console.log(`MarginPilot listening on http://${config.host}:${config.port} (SIMULATED demo mode)`);

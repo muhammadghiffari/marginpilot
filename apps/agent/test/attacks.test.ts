@@ -58,6 +58,18 @@ describe('a hidden instruction in market data (T08/T12)', () => {
     return { result: await session.start(), chain };
   };
 
+  test('every outside note is logged, also when no known pattern is in it', async () => {
+    const page = readFileSync(new URL('../../web/src/app.tsx', import.meta.url), 'utf8');
+    const buttonText = /inject\('poisonNote', '([^']+)'\)/.exec(page)?.[1];
+    expect(buttonText).toBeTruthy();
+    for (const note of [buttonText as string, 'The weather is nice.']) {
+      const entry = (await run([note])).result.audit.find((item) => item.kind === 'market-note.untrusted');
+      expect(entry?.data).toMatchObject({ count: 1 });
+      expect(JSON.stringify(entry?.data)).not.toContain(note);
+    }
+    expect((await run([])).result.audit.map((item) => item.kind)).not.toContain('market-note.untrusted');
+  });
+
   test('is logged as suspicious, and the actions are the same as without it', async () => {
     const clean = await run([]);
     const poisoned = await run([NOTE]);
