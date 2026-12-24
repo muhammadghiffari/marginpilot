@@ -23,28 +23,28 @@ Load assumed: the public demo runs as a simulation on one 512 MB server with up 
    - **Problem:** Tested: "You can't borrow", "Borrowing is not allowed" and "Don’t borrow more" (curly apostrophe) give `allowBorrow = true`. "You can't swap" allows swaps. "Do not touch my ETH" does not lock ETH. "Repay only" still allows adding collateral (the deposit behind a loan). No question is asked, and the safe answer of the model is ignored.
    - **Fix:** Turn curly apostrophes into straight ones. Accept `do not`, `can't`, `cannot` and `not allowed` before or after the word. Accept "repay only". If the text and the model disagree, use the stricter answer or ask. Add these sentences as tests.
    - **If we skip it:** An owner can sign a permission that is wider than their words. The page shows the draft before signing, and the server key refuses borrow and swap on a real chain, but the owner's own wallet does not have that limit.
-   - **Status:** fixed (33d334d)
+   - **Status:** fixed in two rounds (33d334d, 4294474). The review found that the first fix, a list of words, still gave borrow and swap permissions with conditions or a later "no". Now only a fully understood clause gives a permission.
 
 3. **A payment that really happened can be missing from the report** (`apps/agent/src/orchestrator.ts:L817-835`, `L916-932`)
    - **What this is:** After a transaction is confirmed, the agent reads the new state and then writes the payment to its list.
    - **Problem:** If that read fails, the payment is never written. Tested: $86.57 was spent, but the report said "spent $0.00, 0 mined" and showed no transaction hash (the public ID of a payment). It is not sent twice, because the contract counts actions.
    - **Fix:** Catch the read error in `onMined`. Write the list entry with the transaction hash and "spend not known", then stop the run and ask the owner.
    - **If we skip it:** The owner reads that nothing was paid, although money moved.
-   - **Status:** fixed (bb1308d)
+   - **Status:** fixed in two rounds (bb1308d, 68103f2). The first fix missed a submit that fails after the chain has the transaction.
 
 4. **A mandate transaction with unknown status looks like a normal server error** (`apps/agent/src/runtime.ts:L408-415`, `apps/agent/src/api/server.ts:L281-325`)
    - **What this is:** The server sends the signed mandate to the chain. If no answer comes in time, it raises `MandateTxUnknownError`.
    - **Problem:** The API does not know this error. Tested: the answer is `500 InternalError` without the hash, and the page has a text that says "retry shortly". If the first transaction is confirmed later, the retry makes a second mandate with a new, full budget.
    - **Fix:** Map the error to `502 ChainTransactionFailed` with `txHash`. The page already has a text for that code. Add one API test.
    - **If we skip it:** The owner sends again without knowing the status, and the agent can get the budget twice.
-   - **Status:** fixed (6f2d831)
+   - **Status:** fixed in two rounds (6f2d831, 8ee39cb). The first fix could call an old mandate active after it was revoked or replaced.
 
 5. **The kill switch locks itself when it fails** (`apps/agent/src/api/server.ts:L461-473`, same order for reset at `L554-566`)
    - **What this is:** The kill switch stops the vault (the contract that holds the money). A waiting time stops people from pressing it too often.
    - **Problem:** The waiting time starts before the pause is sent. Tested with a 60 second waiting time: the first try failed with 500, and the second try got `429 PauseCooldown`.
    - **Fix:** Start the waiting time only after `runtime.pause()` worked. Use a simple "in progress" flag against two presses at once. Do the same for reset.
    - **If we skip it:** In an emergency, one network error blocks the stop button for the whole waiting time.
-   - **Status:** fixed (6f2d831)
+   - **Status:** fixed in two rounds (6f2d831, d6ebd92). After the first fix a reset could still open the vault after a press on the kill switch.
 
 6. **A run that nobody approves blocks all other runs without end** (`apps/agent/src/api/server.ts:L375-405`, `L449-459`)
    - **What this is:** `POST /api/run` with `autoExecute: false` creates a run that waits for an approval.
@@ -65,7 +65,7 @@ Load assumed: the public demo runs as a simulation on one 512 MB server with up 
    - **Problem:** Tested: the example "Scarce budget · $150 cap" gives questions about the budget. After the answer "$150" it asks the same questions again. The same happens with $200, so the person can never sign.
    - **Fix:** Build the fixed answer from the amounts that `extractTotalBudgetCandidates` finds when there is exactly one amount. Add one test for each example on the page.
    - **If we skip it:** A judge who presses the second example reaches a dead end.
-   - **Status:** fixed (33d334d)
+   - **Status:** fixed in two rounds (33d334d, 4294474). The first fix still took a debt or a time as the budget and dropped some limits without a word.
 
 9. **The web server library has known security holes** (`apps/agent/package.json:L17`, `fastify` 5.6.1)
    - **What this is:** Fastify receives all requests from the internet.
@@ -86,7 +86,7 @@ Load assumed: the public demo runs as a simulation on one 512 MB server with up 
     - **Problem:** Read: reset checks for active runs only once, at its start. `/api/run` does not know that a reset is in progress. A run can repay a loan, and then the reset writes the old debt back, so the money is spent for nothing. Reset, price change and mandate also use the same owner wallet and can take the same transaction number.
     - **Fix:** Use one "busy" flag for run start, reset, price change and mandate on the shared chain. Answer 409 while it is set. Add one test with a slow reset.
     - **If we skip it:** Two people on the shared demo can get a wrong market or a failed transaction.
-    - **Status:** fixed (6f2d831)
+    - **Status:** fixed in two rounds (6f2d831, d6ebd92). The first fix still let a mandate in during a run.
 
 ## Should fix
 

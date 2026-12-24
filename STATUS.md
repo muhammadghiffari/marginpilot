@@ -1,6 +1,13 @@
 # STATUS (update at the end of every task; agents load this each session)
 
-## HANDOFF 2026-12-24 (audit fixes; read this block first)
+## HANDOFF 2026-12-25 (review of the audit fixes; read this block first)
+**State.** Branch `final/public-demo`, local only, not pushed. A review found that audit fixes 2, 3, 4, 5, 8 and 11 were not complete; the second round is in `docs/AUDIT.md` with its commits. New rules: D-074 to D-077, new risk R29. `contracts/src` is unchanged.
+**Tests.** `bash scripts/verify-all.sh` GREEN, nothing left out: 150 Forge (6 suites) + 96 core + 413 agent + 16 web + 8 eval = 683 passed, 0 failed. Output: `docs/evidence/verify-all-review-round-2026-12-25.txt`. Run in the working copy, not in a fresh clone.
+**Local chain.** `ANVIL_PORT=4192 AGENT_PORT=4193 bash scripts/e2e-anvil.sh` GREEN, run `COMPLETED`, two mined actions: `evidence/anvil-e2e-20261224T170833Z.json`. A `jq` stand-in outside the project was used.
+**Not run.** `scripts/browser-e2e.sh` (this computer has no `flock`, `setsid` and Playwright), the browser check of the demo, GitHub CI, a real model, the container.
+**Owner steps.** `docs/HUMAN.md`, parts 5 and 6.
+
+## HANDOFF 2026-12-24 (audit fixes; older)
 **State.** Branch `final/public-demo`, local only, not pushed. The 19 findings of `docs/AUDIT.md` are handled; each has its commit there. New rules: D-063 to D-073. `contracts/src` is unchanged.
 **Tests.** `bash scripts/verify-all.sh` GREEN, nothing left out: 150 Forge (6 suites) + 96 core + 283 agent + 16 web + 8 eval = 553 passed, 0 failed. Output: `docs/evidence/verify-all-audit-fixes-2026-12-24.txt`. Run in the working copy, not in a fresh clone.
 **Not run after the fixes.** `scripts/e2e-anvil.sh`, `scripts/browser-e2e.sh`, the browser check of the demo, GitHub CI, a real model, the container.
