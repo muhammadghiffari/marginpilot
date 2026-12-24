@@ -22,7 +22,3 @@ export function healthFactorWad(args: HealthFactorArgs): bigint {
   if (debtUsd8 === 0n) throw new RangeError('debt rounds to zero usd8; refusing an undefined health factor');
   return mulDivFloor(collateralUsd8 * BigInt(ltBps), 10n ** 18n, debtUsd8 * 10_000n);
 }
-
-export function isLiquidatable(healthFactor: bigint): boolean {
-  return healthFactor < 10n ** 18n;
-}

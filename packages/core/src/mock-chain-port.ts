@@ -324,10 +324,6 @@ export class MockChainPort implements ChainPort {
     return clone(this.events);
   }
 
-  getOwner(): Address {
-    return this.owner;
-  }
-
   private requireDemo(): void {
     if (!this.demoEnabled) throw new Error('demo-only method disabled (DEMO_MODE=false)');
   }

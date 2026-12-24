@@ -3,7 +3,7 @@
 Generated artifacts only. Layout (suggested):
 - `tx-hashes.json` — written by scripts from real receipts (never typed by hand)
 - `screenshots/`, `recordings/`
-- `audit.jsonl` — runtime audit log (gitignored; export a redacted copy for submission)
+- `audit.jsonl` — gitignored; no code writes it. The log of a run is at `/api/audit`
 Label each item REAL (testnet) or SIMULATED (anvil). See `docs/submission/EXECUTION-EVIDENCE-TEMPLATE.md`.
 
 ## Generated evidence (post-submission, 2026-10-28)

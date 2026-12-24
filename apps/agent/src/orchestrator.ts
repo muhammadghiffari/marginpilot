@@ -214,19 +214,6 @@ export class RescueOrchestrator {
     return [...this.auditLog.entries];
   }
 
-  /** Kill switch used by the API/operator. Pauses the vault and stops this run. */
-  async kill(reason = 'operator kill switch'): Promise<void> {
-    if (this.finished || this.halted || this.aborted) return;
-    this.aborted = true;
-    this.state = 'ABORTED';
-    this.auditLog.append('abort', { reason, source: 'kill_switch' });
-    try {
-      await this.chain.pause();
-    } catch (error) {
-      this.auditLog.append('abort', { reason, source: 'kill_switch', pauseError: errorText(error) });
-    }
-  }
-
   async run(): Promise<RunResult> {
     if (this.aborted) {
       this.state = 'ABORTED';

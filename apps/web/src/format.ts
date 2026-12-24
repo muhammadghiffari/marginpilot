@@ -33,6 +33,4 @@ export function remainingBudgetUsd8(capUsd8: bigint, spentUsd8: bigint): bigint 
   return capUsd8 > spentUsd8 ? capUsd8 - spentUsd8 : 0n;
 }
 
-export function priceUsd8(value: bigint): string { return formatUsd8(value); }
-
 export { USD8 };
