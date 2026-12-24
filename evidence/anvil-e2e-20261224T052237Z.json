@@ -1,0 +1,111 @@
+{
+  "chainId": 31338,
+  "market": "SIMULATED lending protocol on local anvil",
+  "runId": "run-my147oqj-1",
+  "mandateTx": "0xd06c6ec8fc0a250a9967e2038416470c38345fd146813fee04c42aa4c6b6ecc6",
+  "shockTxs": [
+    "0xb461d0045ba780df8a1e8e6b9504e7f8fa7aac8f05017b58b5e877ed9c3aab6c",
+    "0xccdb094f617ae9686563293071421a2272522153a4c2522c7721bb3e4410e7fe"
+  ],
+  "vault": "0x0165878A594ca255338adfa4d48449f69242Eb8F",
+  "owner": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+  "executor": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+  "recordedAt": "2026-12-24T05:22:37Z",
+  "positionsBeforeShock": [
+    {
+      "poolId": 0,
+      "collateralToken": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+      "debtToken": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      "collateral": "1000000000000000000",
+      "debt": "1400000000",
+      "healthFactor": "1178571428571428571",
+      "ltBps": 8250,
+      "liqBonusBps": 500,
+      "closeFactorBps": 5000
+    },
+    {
+      "poolId": 1,
+      "collateralToken": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+      "debtToken": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      "collateral": "2000000000000000000",
+      "debt": "2800000000",
+      "healthFactor": "1314285714285714285",
+      "ltBps": 8000,
+      "liqBonusBps": 700,
+      "closeFactorBps": 5000
+    }
+  ],
+  "positionsShocked": [
+    {
+      "poolId": 0,
+      "collateralToken": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+      "debtToken": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      "collateral": "1000000000000000000",
+      "debt": "1400000000",
+      "healthFactor": "942857142857142857",
+      "ltBps": 8250,
+      "liqBonusBps": 500,
+      "closeFactorBps": 5000
+    },
+    {
+      "poolId": 1,
+      "collateralToken": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+      "debtToken": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      "collateral": "2000000000000000000",
+      "debt": "2800000000",
+      "healthFactor": "1051428571428571428",
+      "ltBps": 8000,
+      "liqBonusBps": 700,
+      "closeFactorBps": 5000
+    }
+  ],
+  "positionsAfterRun": [
+    {
+      "poolId": 0,
+      "collateralToken": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+      "debtToken": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      "collateral": "1000000000000000000",
+      "debt": "1313430000",
+      "healthFactor": "1005002169891048628",
+      "ltBps": 8250,
+      "liqBonusBps": 500,
+      "closeFactorBps": 5000
+    },
+    {
+      "poolId": 1,
+      "collateralToken": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+      "debtToken": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      "collateral": "2000000000000000000",
+      "debt": "2636410000",
+      "healthFactor": "1116670017182456446",
+      "ltBps": 8000,
+      "liqBonusBps": 700,
+      "closeFactorBps": 5000
+    }
+  ],
+  "ledger": [
+    {
+      "runId": "run-my147oqj-1",
+      "actionIndex": 0,
+      "txHash": "0x79e8186a07bb613f1407be38de96dacb5eb89adef30420de61f35289a66ecaba",
+      "mandateId": "1",
+      "spendUsd8": "8657000000",
+      "gasWei": "165187943426488",
+      "gasUsd8": null,
+      "status": "mined",
+      "ts": 1798089753
+    },
+    {
+      "runId": "run-my147oqj-1",
+      "actionIndex": 1,
+      "txHash": "0xb8be98a934a652fb13cf713ba9bd3af27a9fb93e9217e5f3b4751db94efe8701",
+      "mandateId": "1",
+      "spendUsd8": "16359000000",
+      "gasWei": "147229778516678",
+      "gasUsd8": null,
+      "status": "mined",
+      "ts": 1798089753
+    }
+  ],
+  "mode": "ANVIL"
+}

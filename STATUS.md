@@ -1,10 +1,19 @@
 # STATUS (update at the end of every task; agents load this each session)
 
-## HANDOFF 2026-12-24 (public demo; read this block first)
+## HANDOFF 2026-12-24 (contract tests and model client; read this block first)
+**State.** Branch `final/public-demo`, local only, not pushed. `docs/PLAN-2.md` tasks 1 and 2 are done. `contracts/src` is unchanged since `e117df1`.
+**Tests.** `bash scripts/verify-all.sh` GREEN, nothing left out: 149 Forge (5 suites) + 92 core + 184 agent + 14 web + 8 eval = 447 passed, 0 failed. Output: `docs/evidence/verify-all-contracts-2026-12-24.txt`. Forge 1.11.0. Run in the working copy, not in a fresh clone.
+**149 against 151.** The source has 148 `test...` and 3 `invariant_...` functions; this Forge version counts the 3 invariants as one test.
+**Local chain.** `ANVIL_PORT=4192 AGENT_PORT=4193 bash scripts/e2e-anvil.sh` GREEN, run `COMPLETED`, two mined actions: `evidence/anvil-e2e-20261224T052237Z.json`. Port 8547 is reserved by Windows on this computer. `jq` is not installed here; a stand-in outside the project was used.
+**Also done.** Cost cap holds when a provider ignores `max_tokens` (D-061), the client corrects refused `max_tokens`/`temperature` (D-062), the vault ABI was exported again.
+**Never run.** GitHub CI, a real model, the container, a public host. `scripts/browser-e2e.sh` was not run this time.
+**Owner steps.** `docs/HUMAN.md` (Indonesian).
+
+## HANDOFF 2026-12-24 (public demo; older, same day)
 **State.** Branch `final/public-demo`, local only, not pushed. `docs/PLAN.md` tasks 1 to 5 are done as far as this computer allows; proof per task in `docs/PROGRESS.md`, decisions D-049 to D-060.
-**Tests.** 92 core + 156 agent + 14 web + 8 eval = 270 passed. Forge tests **not run** (no Foundry here); last green record is 2026-10-28.
+~~**Tests.** 92 core + 156 agent + 14 web + 8 eval = 270 passed. Forge tests **not run** (no Foundry here); last green record is 2026-10-28.~~
 **New.** CI file, three visible attacks, `live-run` command with a $1 cap (never run with a real model), one simulated market per visitor, container and `fly.toml`, new README.
-**Owner steps.** `docs/HUMAN.md`: Forge tests, push and pull request, model key, hosting.
+**Owner steps.** `docs/HUMAN.md`: ~~Forge tests,~~ push and pull request, model key, hosting.
 **Replaces in the block below:** next tasks 5, 10 and CI. The Fly env list below is for a Sepolia deployment; the public demo is a simulation and needs **no** secrets.
 
 ## HANDOFF 2026-10-28 (older)

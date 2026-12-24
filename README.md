@@ -46,7 +46,7 @@ Every browser gets its own simulated market. The agent in the demo is a **script
 | Each log entry is chained to the one before it with a hash | [`audit-redact.test.ts`](packages/core/test/audit-redact.test.ts) |
 | On 500 made-up two-loan cases the planner loses $13.92 less on average than a simple rule (95% interval $10.40 to $17.62). It wins 118, ties 158 and **loses 224** cases | [Evaluation](eval/results/2026-10-20T09-44-04-427Z/summary.md), [same numbers when repeated](docs/evidence/eval-part1-repeat-2026-12-24.md) on 2026-12-24 with `pnpm eval:run -- --part 1 --seed 1` |
 
-**Tests:** 270 TypeScript tests pass (92 core, 156 agent, 14 web, 8 evaluation). The contract tests were last recorded green on 2026-10-28 (149 tests) and were **not run again** in December, because Foundry was missing: see [the check results](docs/evidence/README.md).
+**Tests:** 149 contract tests and 298 TypeScript tests (92 core, 184 agent, 14 web, 8 evaluation) passed on 2026-12-24 on the developer computer, not yet on GitHub: see [the check results](docs/evidence/README.md).
 
 ## Not shown yet, and not claimed
 
@@ -69,6 +69,8 @@ How to run the last two: [Run against a real chain](docs/RUN-ON-A-CHAIN.md).
 ```bash
 bash scripts/verify-all.sh   # also needs Python 3, and Foundry for the contract tests
 ```
+
+The end-to-end scripts use local ports. If one is taken or reserved (Windows does this), set others: `ANVIL_PORT=4192 AGENT_PORT=4193 bash scripts/e2e-anvil.sh`.
 
 ## Documentation
 
