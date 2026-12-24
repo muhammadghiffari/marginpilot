@@ -1,6 +1,12 @@
 # STATUS (update at the end of every task; agents load this each session)
 
-## HANDOFF 2026-12-24 (contract tests and model client; read this block first)
+## HANDOFF 2026-12-24 (audit fixes; read this block first)
+**State.** Branch `final/public-demo`, local only, not pushed. The 19 findings of `docs/AUDIT.md` are handled; each has its commit there. New rules: D-063 to D-073. `contracts/src` is unchanged.
+**Tests.** `bash scripts/verify-all.sh` GREEN, nothing left out: 150 Forge (6 suites) + 96 core + 283 agent + 16 web + 8 eval = 553 passed, 0 failed. Output: `docs/evidence/verify-all-audit-fixes-2026-12-24.txt`. Run in the working copy, not in a fresh clone.
+**Not run after the fixes.** `scripts/e2e-anvil.sh`, `scripts/browser-e2e.sh`, the browser check of the demo, GitHub CI, a real model, the container.
+**Owner steps.** `docs/HUMAN.md`, new parts 5 and 6.
+
+## HANDOFF 2026-12-24 (contract tests and model client; older, same day)
 **State.** Branch `final/public-demo`, local only, not pushed. `docs/PLAN-2.md` tasks 1 and 2 are done. `contracts/src` is unchanged since `e117df1`.
 **Tests.** `bash scripts/verify-all.sh` GREEN, nothing left out: 149 Forge (5 suites) + 92 core + 184 agent + 14 web + 8 eval = 447 passed, 0 failed. Output: `docs/evidence/verify-all-contracts-2026-12-24.txt`. Forge 1.11.0. Run in the working copy, not in a fresh clone.
 **149 against 151.** The source has 148 `test...` and 3 `invariant_...` functions; this Forge version counts the 3 invariants as one test.
