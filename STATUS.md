@@ -1,9 +1,9 @@
 # STATUS (update at the end of every task; agents load this each session)
 
 ## HANDOFF 2026-12-25 (review of the audit fixes; read this block first)
-**State.** Branch `final/public-demo`, local only, not pushed. Two reviews found that audit fixes 2, 3, 4, 5, 8 and 11 were not complete; the later rounds are in `docs/AUDIT.md` with its commits. New rules: D-074 to D-079, new risks R29 and R30. `contracts/src` is unchanged.
-**Tests.** `bash scripts/verify-all.sh` GREEN, nothing left out: 150 Forge (6 suites) + 96 core + 473 agent + 16 web + 8 eval = 743 passed, 0 failed. Output: `docs/evidence/verify-all-second-review-2026-12-25.txt`. Run in the working copy, not in a fresh clone.
-**Local chain.** `ANVIL_PORT=4192 AGENT_PORT=4193 bash scripts/e2e-anvil.sh` GREEN, run `COMPLETED`, two mined actions: `evidence/anvil-e2e-20261224T170833Z.json`. That run was before 8deaadd and b3a10f8. A `jq` stand-in outside the project was used.
+**State.** Branch `final/public-demo`, local only, not pushed. Three reviews found that audit fixes 2, 3, 4, 5, 8 and 11 were not complete; the later rounds are in `docs/AUDIT.md` with their commits. New rules: D-074 to D-081, new risks R29 and R30. `contracts/src` is unchanged.
+**Tests.** `bash scripts/verify-all.sh` GREEN, nothing left out: 150 Forge (6 suites) + 96 core + 510 agent + 16 web + 8 eval = 780 passed, 0 failed. Output: `docs/evidence/verify-all-third-review-2026-12-25.txt`. Run in the working copy, not in a fresh clone.
+**Local chain.** `ANVIL_PORT=4192 AGENT_PORT=4193 bash scripts/e2e-anvil.sh` GREEN, run `COMPLETED`, two mined actions: `evidence/anvil-e2e-20261224T174627Z.json`, code at 9d74442. This script does no market reset. A `jq` stand-in outside the project was used.
 **Not run.** `scripts/browser-e2e.sh` (this computer has no `flock`, `setsid` and Playwright), the browser check of the demo, GitHub CI, a real model, the container. The market reset with its new unpause (D-079) ran only against fakes, not on a chain.
 **Owner steps.** `docs/HUMAN.md`, parts 5 and 6.
 

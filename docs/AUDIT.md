@@ -23,7 +23,7 @@ Load assumed: the public demo runs as a simulation on one 512 MB server with up 
    - **Problem:** Tested: "You can't borrow", "Borrowing is not allowed" and "Don’t borrow more" (curly apostrophe) give `allowBorrow = true`. "You can't swap" allows swaps. "Do not touch my ETH" does not lock ETH. "Repay only" still allows adding collateral (the deposit behind a loan). No question is asked, and the safe answer of the model is ignored.
    - **Fix:** Turn curly apostrophes into straight ones. Accept `do not`, `can't`, `cannot` and `not allowed` before or after the word. Accept "repay only". If the text and the model disagree, use the stricter answer or ask. Add these sentences as tests.
    - **If we skip it:** An owner can sign a permission that is wider than their words. The page shows the draft before signing, and the server key refuses borrow and swap on a real chain, but the owner's own wallet does not have that limit.
-   - **Status:** fixed in three rounds (33d334d, 4294474, 8deaadd). The review found that the first fix, a list of words, still gave borrow and swap permissions with conditions or a later "no". Now only a fully understood clause gives a permission.
+   - **Status:** fixed in four rounds (33d334d, 4294474, 8deaadd, 413d4b5). The third fix let an old answer beat newer text. The review found that the first fix, a list of words, still gave borrow and swap permissions with conditions or a later "no". Now only a fully understood clause gives a permission.
 
 3. **A payment that really happened can be missing from the report** (`apps/agent/src/orchestrator.ts:L817-835`, `L916-932`)
    - **What this is:** After a transaction is confirmed, the agent reads the new state and then writes the payment to its list.
@@ -44,7 +44,7 @@ Load assumed: the public demo runs as a simulation on one 512 MB server with up 
    - **Problem:** The waiting time starts before the pause is sent. Tested with a 60 second waiting time: the first try failed with 500, and the second try got `429 PauseCooldown`.
    - **Fix:** Start the waiting time only after `runtime.pause()` worked. Use a simple "in progress" flag against two presses at once. Do the same for reset.
    - **If we skip it:** In an emergency, one network error blocks the stop button for the whole waiting time.
-   - **Status:** fixed in three rounds (6f2d831, d6ebd92, b3a10f8). After the second fix a late unpause could still open the vault. After the first fix a reset could still open the vault after a press on the kill switch.
+   - **Status:** fixed in four rounds (6f2d831, d6ebd92, b3a10f8, 9d74442). After the third fix a run could still start in that time. After the second fix a late unpause could still open the vault. After the first fix a reset could still open the vault after a press on the kill switch.
 
 6. **A run that nobody approves blocks all other runs without end** (`apps/agent/src/api/server.ts:L375-405`, `L449-459`)
    - **What this is:** `POST /api/run` with `autoExecute: false` creates a run that waits for an approval.
@@ -65,7 +65,7 @@ Load assumed: the public demo runs as a simulation on one 512 MB server with up 
    - **Problem:** Tested: the example "Scarce budget · $150 cap" gives questions about the budget. After the answer "$150" it asks the same questions again. The same happens with $200, so the person can never sign.
    - **Fix:** Build the fixed answer from the amounts that `extractTotalBudgetCandidates` finds when there is exactly one amount. Add one test for each example on the page.
    - **If we skip it:** A judge who presses the second example reaches a dead end.
-   - **Status:** fixed in three rounds (33d334d, 4294474, 8deaadd). The second fix asked only about clauses with certain words. The first fix still took a debt or a time as the budget and dropped some limits without a word.
+   - **Status:** fixed in four rounds (33d334d, 4294474, 8deaadd, 413d4b5). The third fix let an old budget answer beat a newer budget. The second fix asked only about clauses with certain words. The first fix still took a debt or a time as the budget and dropped some limits without a word.
 
 9. **The web server library has known security holes** (`apps/agent/package.json:L17`, `fastify` 5.6.1)
    - **What this is:** Fastify receives all requests from the internet.
