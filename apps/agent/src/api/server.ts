@@ -10,7 +10,7 @@ import {
   encodeJson,
   verifyAuditChain,
 } from '@marginpilot/core';
-import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import { ATTACK_IDS, runAttack } from '../demo/attacks.js';
@@ -27,9 +27,9 @@ import {
   DemoEnvelopeViolationError,
   ResetNotSupportedError,
 } from '../runtime.js';
-import type { RunSession } from './events.js';
 import { Cooldown, SECURITY_HEADERS, originAllowed } from './guards.js';
 import { RunStore, formatSse } from './events.js';
+import { VisitorStore, type Visitor, type VisitorOptions } from './visitors.js';
 
 const CompileBody = z.object({ text: z.string().min(1).max(4_000) }).strict();
 const Uint256String = z
@@ -112,7 +112,10 @@ class TokenBucket {
 
 export interface BuildServerOptions {
   demoMode: boolean;
+  /** One runtime for everybody. */
   runtime?: AgentRuntime;
+  /** Public simulation: every browser gets its own market. Wins over `runtime`. */
+  visitors?: VisitorOptions;
   staticDir?: string;
   demoOwnerPrivateKey?: string;
   rateLimitCapacity?: number;
@@ -121,7 +124,7 @@ export interface BuildServerOptions {
   runLimitRefillPerSecond?: number;
   /** Extra Origin values allowed to POST (same-host is always allowed). */
   allowedOrigins?: string[];
-  /** Trust X-Forwarded-For. Only behind a proxy that overwrites it (Fly.io). */
+  /** Trust the proxy's headers: X-Forwarded-Proto, and Fly-Client-IP for limits. Only behind Fly.io. */
   trustProxy?: boolean;
   /** Shared (not per-IP) minimum spacing between runs / kill-switch uses / market resets. */
   runCooldownMs?: number;
@@ -183,18 +186,33 @@ async function serveStatic(reply: FastifyReply, root: string, url: string): Prom
   return reply.send(createReadStream(path));
 }
 
-function activeRun(run: RunSession | undefined): boolean {
-  return run !== undefined && run.done === undefined;
-}
-
 export async function buildServer(options: BuildServerOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, bodyLimit: 65_536, trustProxy: options.trustProxy ?? false });
-  const runtime =
+  const app = Fastify({
+    logger: false,
+    bodyLimit: 65_536,
+    trustProxy: options.trustProxy ?? false,
+    forceCloseConnections: true, // open event streams must not block a restart
+  });
+  const store = options.visitors ? new VisitorStore(options.visitors) : undefined;
+  /** Facts about the deployment (mode, chain). With visitors, nobody uses this market. */
+  const deployment =
+    options.visitors?.create() ??
     options.runtime ??
     new DemoRuntime({
       demoOwnerPrivateKey: options.demoOwnerPrivateKey ?? process.env.DEMO_OWNER_PRIVATE_KEY,
     });
-  const runs = new RunStore();
+  const shared: Visitor = { runtime: deployment, runs: new RunStore() };
+  const visitorOf = (request: FastifyRequest, reply: FastifyReply): Visitor => {
+    if (!store) return shared;
+    const { visitor, setCookie } = store.resolve(request.headers.cookie, request.protocol === 'https');
+    if (setCookie) reply.header('Set-Cookie', setCookie);
+    return visitor;
+  };
+  // A visitor can write X-Forwarded-For; Fly's proxy alone sets Fly-Client-IP.
+  const ipOf = (request: FastifyRequest): string => {
+    const seenByProxy = request.headers['fly-client-ip'];
+    return options.trustProxy && typeof seenByProxy === 'string' ? seenByProxy : request.ip;
+  };
   // Rate limits are always on: compile can cost an LLM call and run spends
   // executor gas. Demo mode uses the same buckets with the configured caps.
   const limiter = new TokenBucket(options.rateLimitCapacity ?? 120, options.rateLimitRefillPerSecond ?? 2);
@@ -228,7 +246,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
 
   app.addHook('onRequest', async (request, reply) => {
     if (!limiter || !isApi(request.url)) return;
-    if (!limiter.take(request.ip)) {
+    if (!limiter.take(ipOf(request))) {
       reply.header('Retry-After', '1');
       return sendJson(reply, 429, { error: 'RateLimitExceeded' });
     }
@@ -283,26 +301,29 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   app.get('/api/health', async (_request, reply) =>
     sendJson(reply, 200, {
       ok: true,
-      mode: runtime.chainLabel,
-      simulated: runtime.simulated,
-      chainId: runtime.registry.chainId,
+      mode: deployment.chainLabel,
+      simulated: deployment.simulated,
+      chainId: deployment.registry.chainId,
       demoMode: options.demoMode,
     }),
   );
 
   app.post('/api/mandate/compile', async (request, reply) => {
+    const { runtime } = visitorOf(request, reply);
     const body = CompileBody.parse(request.body);
     const draft = await runtime.compile(body.text);
     return sendJson(reply, 200, draft);
   });
 
   app.post('/api/mandate/prepare', async (request, reply) => {
+    const { runtime } = visitorOf(request, reply);
     const body = PrepareBody.parse(request.body);
     const prepared = await runtime.prepareWallet(body.draft);
     return sendJson(reply, 200, prepared);
   });
 
   app.post('/api/mandate/confirm', async (request, reply) => {
+    const { runtime } = visitorOf(request, reply);
     const body = ConfirmBody.parse(request.body);
     if (body.ownerMode === 'wallet') {
       if (!body.signature || !body.mandate || body.deadline === undefined) {
@@ -322,8 +343,9 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.post('/api/run', async (request, reply) => {
+    const { runtime, runs } = visitorOf(request, reply);
     const body = RunBody.parse(request.body);
-    if (runs.all().some((run) => activeRun(run))) {
+    if (runs.all().some((run) => run.active)) {
       return sendJson(reply, 409, { error: 'RunAlreadyActive', runId: runs.latest()?.runId });
     }
     const waitMs = runCooldown.remainingMs();
@@ -331,7 +353,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       reply.header('Retry-After', String(Math.ceil(waitMs / 1_000)));
       return sendJson(reply, 429, { error: 'RunCooldown' });
     }
-    if (runLimiter && !runLimiter.take(request.ip)) {
+    if (runLimiter && !runLimiter.take(ipOf(request))) {
       return sendJson(reply, 429, { error: 'RunRateLimitExceeded' });
     }
     if (options.minExecutorBalanceWei !== undefined) {
@@ -354,17 +376,18 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.get('/api/run/:id/events', async (request, reply) => {
+    const { runs } = visitorOf(request, reply);
     const params = RunParams.parse(request.params);
     const session = runs.get(params.id);
     if (!session) return sendJson(reply, 404, { error: 'RunNotFound' });
 
-    const perIp = sseByIp.get(request.ip) ?? 0;
+    const perIp = sseByIp.get(ipOf(request)) ?? 0;
     if (sseTotal >= sseTotalMax || perIp >= ssePerIpMax) {
       reply.header('Retry-After', '5');
       return sendJson(reply, 429, { error: 'TooManyStreams' });
     }
     sseTotal += 1;
-    sseByIp.set(request.ip, perIp + 1);
+    sseByIp.set(ipOf(request), perIp + 1);
     reply.hijack();
     reply.raw.writeHead(200, {
       ...SECURITY_HEADERS,
@@ -383,8 +406,8 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       if (!released) {
         released = true;
         sseTotal -= 1;
-        const left = (sseByIp.get(request.ip) ?? 1) - 1;
-        if (left <= 0) sseByIp.delete(request.ip); else sseByIp.set(request.ip, left);
+        const left = (sseByIp.get(ipOf(request)) ?? 1) - 1;
+        if (left <= 0) sseByIp.delete(ipOf(request)); else sseByIp.set(ipOf(request), left);
       }
     };
     request.raw.on('close', cleanup);
@@ -392,6 +415,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.post('/api/run/:id/approve', async (request, reply) => {
+    const { runs } = visitorOf(request, reply);
     const params = RunParams.parse(request.params);
     const session = runs.get(params.id);
     if (!session) return sendJson(reply, 404, { error: 'RunNotFound' });
@@ -402,7 +426,8 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     return sendJson(reply, 202, { runId: session.runId, state: session.state });
   });
 
-  app.post('/api/vault/pause', async (_request, reply) => {
+  app.post('/api/vault/pause', async (request, reply) => {
+    const { runtime } = visitorOf(request, reply);
     const waitMs = pauseCooldown.remainingMs();
     if (waitMs > 0) {
       reply.header('Retry-After', String(Math.ceil(waitMs / 1_000)));
@@ -415,7 +440,8 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     return sendJson(reply, 200, { txHash, paused: vault.paused });
   });
 
-  app.get('/api/state', async (_request, reply) => {
+  app.get('/api/state', async (request, reply) => {
+    const { runtime, runs } = visitorOf(request, reply);
     const state = await runtime.state();
     const latest = runs.latest();
     const chainId = runtime.registry.chainId;
@@ -427,6 +453,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       simulated: runtime.simulated,
       demoMode: options.demoMode,
       demoControls: runtime.allowDemoControls,
+      canReset: store !== undefined || runtime.canReset,
       mode: runtime.chainLabel,
       chainId,
       vaultAddress: runtime.vaultAddress,
@@ -452,6 +479,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.get('/api/audit', async (request, reply) => {
+    const { runs } = visitorOf(request, reply);
     const query = AuditQuery.parse(request.query);
     const session = query.run ? runs.get(query.run) : runs.latest();
     if (!session) return sendJson(reply, 404, { error: 'RunNotFound' });
@@ -464,6 +492,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.post('/api/demo/shock', async (request, reply) => {
+    const { runtime } = visitorOf(request, reply);
     if (!options.demoMode) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
     const body = ShockBody.parse(request.body);
     const txHash = await runtime.shock(body.token, body.priceUsd8, body.updatedAt);
@@ -471,6 +500,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.post('/api/demo/inject', async (request, reply) => {
+    const { runtime } = visitorOf(request, reply);
     if (!options.demoMode) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
     const body = InjectBody.parse(request.body);
     const result = await runtime.inject(body.kind, body.value);
@@ -478,21 +508,27 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.post('/api/demo/attack', async (request, reply) => {
-    if (!options.demoMode || !runtime.simulated) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
+    if (!options.demoMode || !deployment.simulated) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
     const body = AttackBody.parse(request.body);
     return sendJson(reply, 200, { ...(await runAttack(body.id)), simulated: true });
   });
 
-  app.post('/api/demo/reset', async (_request, reply) => {
+  app.post('/api/demo/reset', async (request, reply) => {
+    const visitor = visitorOf(request, reply);
+    const { runtime, runs } = visitor;
     if (!options.demoMode || !runtime.allowDemoControls) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
-    if (!runtime.canReset) return sendJson(reply, 501, { error: 'ResetNotSupported' });
-    if (runs.all().some((run) => activeRun(run))) return sendJson(reply, 409, { error: 'RunAlreadyActive' });
+    if (!store && !runtime.canReset) return sendJson(reply, 501, { error: 'ResetNotSupported' });
+    if (runs.all().some((run) => run.active)) return sendJson(reply, 409, { error: 'RunAlreadyActive' });
     const waitMs = resetCooldown.remainingMs();
     if (waitMs > 0) {
       reply.header('Retry-After', String(Math.ceil(waitMs / 1_000)));
       return sendJson(reply, 429, { error: 'ResetCooldown' });
     }
     resetCooldown.mark();
+    if (store) {
+      store.reset(visitor);
+      return sendJson(reply, 200, { txHashes: [], simulated: true });
+    }
     const txHashes = await runtime.reset();
     return sendJson(reply, 200, { txHashes, simulated: runtime.simulated });
   });

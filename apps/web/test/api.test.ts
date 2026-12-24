@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { ApiRequestError, api, connectRunEvents, serializeJson } from '../src/api.js';
 
 describe('API boundary serialization', () => {
@@ -53,4 +53,19 @@ describe('run event stream', () => {
       (globalThis as { EventSource?: unknown }).EventSource = original;
     }
   });
+});
+
+test('the page accepts an attack exactly as the server sends it', async () => {
+  // Same shape and value formats as POST /api/demo/attack (apps/agent/test/attacks.test.ts).
+  const numbers = { spentUsd8: '20000000000', capUsd8: '26000000000', liquidReserveUsd8: '20000000000' };
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    id: 'over-budget', title: 'Amount over budget', channel: 'a message', attackerWrote: 'Pay twice', noticed: [], simulated: true,
+    agentProposed: [{ says: 'Repay $100', outcome: 'refused' }],
+    refusal: { check: 14, error: 'BudgetExceeded', selector: '0xaabbccdd', rule: 'Too much.', contractTest: 'test_T02' },
+    before: numbers, after: numbers,
+  }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  const attack = await api.attack('over-budget');
+  vi.unstubAllGlobals();
+  expect(attack.refusal.selector).toBe('0xaabbccdd');
+  expect(attack.before.capUsd8).toBe(26_000_000_000n);
 });

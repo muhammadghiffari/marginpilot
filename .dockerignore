@@ -1,0 +1,14 @@
+# Only what the demo needs. Secrets and local files never enter the image.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!packages
+!apps
+!eval/package.json
+**/node_modules
+**/dist
+**/test
+**/.env*
+apps/web/asset

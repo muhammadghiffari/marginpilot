@@ -1,3 +1,5 @@
+import { generatePrivateKey } from 'viem/accounts';
+
 import { LOCAL_TEST_REGISTRY, type TokenRegistry } from '../mandate/registry.js';
 import { AgentRuntime } from '../runtime.js';
 
@@ -19,7 +21,8 @@ export class DemoRuntime extends AgentRuntime {
       simulated: true,
       allowDemoControls: true,
       vaultAddress: registry.targets.vault,
-      ...(options.demoOwnerPrivateKey ? { demoOwnerPrivateKey: options.demoOwnerPrivateKey } : {}),
+      // The simulated vault belongs to nobody, so a throwaway key made in memory is enough to sign.
+      demoOwnerPrivateKey: options.demoOwnerPrivateKey ?? generatePrivateKey(),
       ...(options.now ? { now: options.now } : {}),
     });
   }

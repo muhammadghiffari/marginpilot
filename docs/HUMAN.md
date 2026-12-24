@@ -18,3 +18,15 @@ The pull request check does the same on GitHub.
 3. `pnpm --filter @marginpilot/agent live-run`
 4. `pnpm --filter @marginpilot/agent live-run --attack` (the same run with a hidden instruction in the market data)
 5. The record is saved in `evidence/live-runs/`. Read it, run `bash scripts/check-secrets.sh`, then commit it. A run where the vault stopped a bad proposal is a good result too.
+
+## 4. Put the demo online
+The plan and D-046 say Fly.io. It costs money each month for one always-on machine: look at the price before you start, and set a spending alert.
+1. Try the container first: `docker build -t marginpilot .` and `docker run --rm -p 8080:8080 marginpilot`, then open http://localhost:8080. This was never done here, because Docker is not running on this computer.
+2. Make a Fly.io account and install `flyctl`, then `fly auth login`.
+3. Choose a free name and write it in `fly.toml` (`app = ...`). Then `fly apps create <name>`.
+4. `fly deploy --ha=false`. The option matters: with two machines, visitors would jump between two memories.
+5. Set **no** secrets. The demo needs no key, and must not have one.
+6. Open the address in a private window and try: run a rescue, the three attacks, sign a mandate, reset.
+7. Put the address in the first lines of `README.md`.
+
+For another host: any place that runs one container on port 8080 works. Leave `TRUST_PROXY` off there, because it trusts a header that only Fly.io sets; all visitors then share one rate limit.

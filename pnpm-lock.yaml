@@ -26,16 +26,15 @@ importers:
       fastify:
         specifier: 5.6.1
         version: 5.6.1
+      tsx:
+        specifier: 4.20.6
+        version: 4.20.6
       viem:
         specifier: 2.38.5
         version: 2.38.5(typescript@5.9.3)(zod@3.25.76)
       zod:
         specifier: 3.25.76
         version: 3.25.76
-    devDependencies:
-      tsx:
-        specifier: 4.20.6
-        version: 4.20.6
 
   apps/web:
     dependencies:

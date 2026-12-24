@@ -237,6 +237,11 @@ export class RunSession {
     return [...this.auditLog.entries];
   }
 
+  /** Waiting for approval or still working. */
+  get active(): boolean {
+    return this.result === undefined;
+  }
+
   start(): Promise<RunResult> {
     if (this.done) return this.done;
     this.state = 'OBSERVING';
@@ -292,7 +297,7 @@ export class RunStore {
       const oldest = this.sessions.keys().next().value as string | undefined;
       if (oldest === undefined) break;
       const session = this.sessions.get(oldest);
-      if (session && session.done === undefined) break;
+      if (session?.active) break;
       this.sessions.delete(oldest);
     }
     const session = new RunSession(options);

@@ -24,13 +24,11 @@ async function main() {
   const config = loadConfig(process.env);
 
   if (config.mode === 'simulated') {
-    const demoKey = signerPrivateKey(config.ownerSigner) ?? signerPrivateKey(config.deployerSigner);
-    const runtime = new DemoRuntime({
-      ...(demoKey ? { demoOwnerPrivateKey: demoKey } : {}),
-    });
     const app = await buildServer({
       demoMode: config.demoMode,
-      runtime,
+      visitors: { create: () => new DemoRuntime() }, // no key from the environment is used here
+      trustProxy: config.trustProxy,
+      allowedOrigins: config.allowedOrigins,
       rateLimitCapacity: config.rateLimitCapacity,
       rateLimitRefillPerSecond: config.rateLimitRefillPerSecond,
       runLimitCapacity: config.runLimitCapacity,

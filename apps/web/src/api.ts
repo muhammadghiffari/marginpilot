@@ -37,6 +37,7 @@ export const ApiStateSchema = z.object({
   simulated: z.boolean(),
   demoMode: z.boolean(),
   demoControls: z.boolean().optional(),
+  canReset: z.boolean().optional(),
   mode: z.string().optional(),
   chainId: z.number().optional(),
   vaultAddress: z.string().optional(),
@@ -71,6 +72,7 @@ export interface ApiState {
   simulated: boolean;
   demoMode: boolean;
   demoControls?: boolean;
+  canReset?: boolean;
   mode?: string;
   chainId?: number;
   vaultAddress?: string;
@@ -118,7 +120,7 @@ const AttackSchema = z.object({
   noticed: z.array(z.string()),
   agentProposed: z.array(z.object({ says: z.string(), outcome: z.enum(['allowed', 'refused']) })),
   refusal: z.object({
-    check: z.number().int(), error: z.string(), selector: HexSchema, rule: z.string(), contractTest: z.string(),
+    check: z.number().int(), error: z.string(), selector: z.string().regex(/^0x[0-9a-f]{8}$/), rule: z.string(), contractTest: z.string(),
   }),
   before: VaultNumbersSchema,
   after: VaultNumbersSchema,
@@ -232,6 +234,7 @@ export function connectRunEvents(
   onEvent: (event: ApiEvent) => void,
   onError: (error: Error) => void,
   onRecover?: () => void,
+  onGone?: () => void,
 ): () => void {
   const source = new EventSource(`/api/run/${encodeURIComponent(runId)}/events`);
   let interrupted = false;
@@ -243,6 +246,11 @@ export function connectRunEvents(
       onError(new Error('An event could not be verified. Refresh the chain state before acting.'));
     }
   };
-  source.onerror = () => { interrupted = true; onError(new Error('Live updates were interrupted. Refresh state or reconnect.')); };
+  source.onerror = () => {
+    interrupted = true;
+    // CLOSED: the server answered, but it does not know this run any more. The browser will not retry.
+    if (source.readyState === EventSource.CLOSED && onGone) { onGone(); return; }
+    onError(new Error('Live updates were interrupted. Refresh state or reconnect.'));
+  };
   return () => source.close();
 }
