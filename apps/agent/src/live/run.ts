@@ -15,6 +15,8 @@ const OVERHEAD_TOKENS = 2_000;
 const CHECK_QUESTION = 'Count from 1 to 200, separated by commas.';
 const CHECK_OUTPUT_TOKENS = 16;
 const CHECK_TEXT_LENGTH = 160;
+/** A token is about 4 characters of English, so 8 stops only an answer that is clearly too long. */
+const MAX_CHARS_PER_TOKEN = 8;
 const LIMIT_IGNORED = `the provider ignores the output limit, so the cost limit of $${COST_CAP_USD} cannot be kept`;
 
 export interface LiveRunOptions {
@@ -39,6 +41,9 @@ interface RecordedCall {
   temperature?: number | null;
   usage?: LlmUsage;
   purpose?: 'output-limit-check';
+  /** Only on the test question, which has neither the rescue prompt nor the tools. */
+  system?: string;
+  maxOutputTokens?: number;
   costUsd: number;
   error?: string;
 }
@@ -92,19 +97,27 @@ class MeteredLlm implements LlmClient {
     if (this.costUsd + worstCase > COST_CAP_USD) {
       throw new Error(`cost cap: $${this.costUsd.toFixed(4)} spent, and the next call could cross $${COST_CAP_USD}`);
     }
-    const call: RecordedCall = { newMessages, costUsd: worstCase, ...(purpose ? { purpose } : {}) };
+    const call: RecordedCall = {
+      newMessages, costUsd: worstCase, ...(purpose ? { purpose, system: request.system, maxOutputTokens } : {}),
+    };
     this.calls.push(call);
     try {
       const response = await this.options.llm.complete({ ...request, maxOutputTokens });
-      const { inputTokens, outputTokens } = response.usage;
+      const { inputTokens, outputTokens, totalTokens } = response.usage;
       // A missing count means that part of the cost is unknown: charge it at its worst case.
-      call.costUsd = this.price(inputTokens > 0 ? inputTokens : bytes + OVERHEAD_TOKENS,
-        outputTokens > 0 ? outputTokens : maxOutputTokens);
+      const input = inputTokens > 0 ? inputTokens : bytes + OVERHEAD_TOKENS;
+      // Some endpoints count hidden reasoning tokens only in the total.
+      const output = Math.max(outputTokens > 0 ? outputTokens : maxOutputTokens, totalTokens - input);
+      call.costUsd = this.price(input, output);
       Object.assign(call, {
         text: response.text, toolCalls: response.toolCalls, modelReported: response.model,
         temperature: response.temperature, usage: response.usage,
       });
-      if (outputTokens > maxOutputTokens || (purpose && response.text.length > CHECK_TEXT_LENGTH)) {
+      const tooLong = purpose
+        ? response.text.length > CHECK_TEXT_LENGTH
+        : !(outputTokens > 0) && response.text.length + JSON.stringify(response.toolCalls.map((c) => c.arguments)).length
+          > maxOutputTokens * MAX_CHARS_PER_TOKEN;
+      if (output > maxOutputTokens || tooLong) {
         throw new Error(LIMIT_IGNORED);
       }
       return response;

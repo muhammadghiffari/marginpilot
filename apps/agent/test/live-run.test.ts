@@ -165,6 +165,57 @@ describe('recorded live-model run (fake model, SIMULATED market)', () => {
     expect(costUsd).toBeCloseTo(0.00116 + 0.02101, 10);
   });
 
+  const hidden = { inputTokens: 1_000, outputTokens: 16, totalTokens: 9_000 };
+
+  test('tokens counted only in the total stop the test question and are charged', async () => {
+    const model = new FakeModel(() => ({}), { text: '1', usage: hidden });
+    const { result, costUsd } = await run(model);
+    expect(result).toMatchObject({ state: 'ABORTED', error: ignoresLimit });
+    expect(model.requests).toHaveLength(1);
+    // 1000 input x $1 + 8000 output x $10, per million
+    expect(costUsd).toBeCloseTo(0.081, 10);
+  });
+
+  test.each([
+    ['beside both counts', hidden],
+    ['without an output count', { inputTokens: 1_000, outputTokens: 0, totalTokens: 9_000 }],
+  ])('a later call with a large total %s is charged for it and is the last one', async (_name, usage) => {
+    const model = new FakeModel(() => ({ toolCalls: [call('get_state')], usage }));
+    const { result, calls } = await run(model);
+    expect(result).toMatchObject({ state: 'ABORTED', error: ignoresLimit });
+    expect(model.requests).toHaveLength(2);
+    expect(calls[1]?.costUsd).toBeCloseTo(0.081, 10);
+  });
+
+  test('a total without both sides is charged at least in full', async () => {
+    const { calls } = await run(new FakeModel(() => ({ usage: { inputTokens: 0, outputTokens: 0, totalTokens: 50_000 } })));
+    expect(calls[1]?.costUsd).toBeGreaterThan(0.05);
+  });
+
+  test('the record of the test question shows what was sent', async () => {
+    const { calls } = await run(goodModel());
+    expect(calls[0]).toMatchObject({ system: 'Answer the question.', maxOutputTokens: 16 });
+    expect(calls[1]).not.toHaveProperty('system');
+    expect(calls[1]).not.toHaveProperty('maxOutputTokens');
+  });
+
+  const uncounted = { inputTokens: 1_000, outputTokens: 0, totalTokens: 1_000 };
+
+  test.each([
+    ['text', { text: 'x'.repeat(16_001) }],
+    ['tool arguments', { toolCalls: [call('get_state', { note: 'x'.repeat(16_000) })] }],
+  ])('without an output count, too long a %s stops the run', async (_name, reply) => {
+    const model = new FakeModel(() => ({ ...reply, usage: uncounted }));
+    const { result } = await run(model);
+    expect(result).toMatchObject({ state: 'ABORTED', error: ignoresLimit, ledger: [] });
+    expect(model.requests).toHaveLength(2);
+  });
+
+  test('without an output count, a long answer the limit allows goes on', async () => {
+    const { result } = await run(new FakeModel(() => ({ text: 'x'.repeat(15_000), usage: uncounted })));
+    expect(result.error).toBe('model returned no tool call');
+  });
+
   test('the key never reaches the record, even when the provider or model repeats it', async () => {
     const record = await run(new FakeModel(() => ({ text: 'your key is local-key-1234' })), { secrets: ['local-key-1234'] });
     expect(JSON.stringify(record)).not.toContain('local-key-1234');
