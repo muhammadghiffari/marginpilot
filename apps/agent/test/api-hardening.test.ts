@@ -47,6 +47,11 @@ describe('transport hardening', () => {
     expect(response.body).not.toMatch(/0x[0-9a-fA-F]{64}/);
   });
 
+  test('a request that never finishes is cut off after 30 seconds', async () => {
+    await make();
+    expect(app.server.requestTimeout).toBe(30_000);
+  });
+
   test('every response carries security headers and no CORS header', async () => {
     await make();
     for (const url of ['/api/state', '/']) {

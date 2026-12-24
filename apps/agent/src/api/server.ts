@@ -152,14 +152,17 @@ function sendJson(reply: FastifyReply, status: number, value: unknown): FastifyR
 }
 
 /** One owner job at a time: they share a wallet, and a reset writes over what a run or a price change did. */
-async function exclusive(visitor: Visitor, reply: FastifyReply, work: () => Promise<FastifyReply>): Promise<FastifyReply> {
+async function exclusive(visitor: Visitor, reply: FastifyReply, work: () => Promise<() => FastifyReply>): Promise<FastifyReply> {
   if (visitor.busy) return sendJson(reply, 409, { error: 'Busy' });
   visitor.busy = true;
+  let answer: () => FastifyReply;
   try {
-    return await work();
+    answer = await work();
   } finally {
     visitor.busy = false;
   }
+  // Outside the lock: awaiting a reply waits for the client, and a client can leave.
+  return answer();
 }
 
 function tooMany(reply: FastifyReply, error: string, retryAfterSeconds: number): FastifyReply {
@@ -216,6 +219,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   const app = Fastify({
     logger: false,
     bodyLimit: 65_536,
+    requestTimeout: 30_000, // a body in tiny pieces that never ends must not stay in memory
     trustProxy: options.trustProxy ?? false,
     forceCloseConnections: true, // open event streams must not block a restart
   });
@@ -371,11 +375,16 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       if (!signature || !mandate || deadline === undefined) {
         return sendJson(reply, 400, { error: 'WalletPreparationRequired' });
       }
-      return exclusive(visitor, reply, async () =>
-        sendJson(reply, 200, await runtime.confirmWithSignature(draft, signature as `0x${string}`, mandate, deadline)));
+      return exclusive(visitor, reply, async () => {
+        const confirmed = await runtime.confirmWithSignature(draft, signature as `0x${string}`, mandate, deadline);
+        return () => sendJson(reply, 200, confirmed);
+      });
     }
     if (!options.demoMode) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
-    return exclusive(visitor, reply, async () => sendJson(reply, 200, await runtime.confirm(body.draft)));
+    return exclusive(visitor, reply, async () => {
+      const confirmed = await runtime.confirm(body.draft);
+      return () => sendJson(reply, 200, confirmed);
+    });
   });
 
   app.post('/api/run', async (request, reply) => {
@@ -388,14 +397,14 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     }
     return exclusive(visitor, reply, async () => {
       const waitMs = runCooldown.remainingMs();
-      if (waitMs > 0) return tooMany(reply, 'RunCooldown', Math.ceil(waitMs / 1_000));
+      if (waitMs > 0) return () => tooMany(reply, 'RunCooldown', Math.ceil(waitMs / 1_000));
       if (!ownLimitsOf(visitor).runs.take('') || !runLimiter.take(ipOf(request))) {
-        return tooMany(reply, 'RunRateLimitExceeded', Math.ceil(1 / runRefill));
+        return () => tooMany(reply, 'RunRateLimitExceeded', Math.ceil(1 / runRefill));
       }
       if (options.minExecutorBalanceWei !== undefined) {
         const balance = await runtime.executorBalance();
         if (balance !== null && balance < options.minExecutorBalanceWei) {
-          return sendJson(reply, 503, { error: 'ExecutorLowBalance' });
+          return () => sendJson(reply, 503, { error: 'ExecutorLowBalance' });
         }
       }
       runCooldown.mark();
@@ -409,7 +418,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
         ...(options.approvalTimeoutMs === undefined ? {} : { approvalTimeoutMs: options.approvalTimeoutMs }),
       });
       if (body.autoExecute) void session.start();
-      return sendJson(reply, 202, { runId, state: session.state });
+      return () => sendJson(reply, 202, { runId, state: session.state });
     });
   });
 
@@ -548,7 +557,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     const body = ShockBody.parse(request.body);
     return exclusive(visitor, reply, async () => {
       const txHash = await runtime.shock(body.token, body.priceUsd8, body.updatedAt);
-      return sendJson(reply, 200, { txHash, simulated: runtime.simulated });
+      return () => sendJson(reply, 200, { txHash, simulated: runtime.simulated });
     });
   });
 
@@ -559,7 +568,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     const body = InjectBody.parse(request.body);
     return exclusive(visitor, reply, async () => {
       const result = await runtime.inject(body.kind, body.value);
-      return sendJson(reply, 200, { ...(result as Record<string, unknown>), simulated: runtime.simulated });
+      return () => sendJson(reply, 200, { ...(result as Record<string, unknown>), simulated: runtime.simulated });
     });
   });
 
@@ -585,7 +594,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       if (store) store.reset(visitor);
       resetCooldown.mark();
       pauseCooldown.clear(); // the vault runs again, so the kill switch must work at once
-      return sendJson(reply, 200, { txHashes, simulated: runtime.simulated });
+      return () => sendJson(reply, 200, { txHashes, simulated: runtime.simulated });
     });
   });
 
