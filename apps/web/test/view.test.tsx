@@ -82,6 +82,12 @@ describe('mandate rescue UI states', () => {
     expect(html).toContain('HALTED_NEEDS_OWNER');
   });
 
+  test('a loan left out because of the limit for one action says why', () => {
+    const plan = { planId: 'p', version: 1, basedOnBlock: 100n, actions: [], totalSpendUsd8: 0n, expectedLossUsd8: 0n, unsavedPools: [1], overActionLimit: [1] };
+    const html = renderToStaticMarkup(<App initialState={state(true)} initialPlan={plan} />);
+    expect(html).toContain('Pool 1 needs a repayment above the limit for one action ($260.00).');
+  });
+
   test('the scenario lab can re-stamp every oracle price, including the reserve token', () => {
     const html = renderToStaticMarkup(<App initialState={state(true)} />);
     expect(html).toContain('Refresh oracle timestamps');

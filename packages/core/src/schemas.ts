@@ -207,6 +207,7 @@ export const PlanSchema = z
     totalSpendUsd8: Uint256Schema,
     expectedLossUsd8: Uint256Schema,
     unsavedPools: z.array(uint8Number),
+    overActionLimit: z.array(uint8Number).optional(),
     haltReason: HaltReasonSchema.optional(),
   })
   .strict() satisfies z.ZodType<Plan, z.ZodTypeDef, unknown>;

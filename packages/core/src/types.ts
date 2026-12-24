@@ -123,6 +123,8 @@ export interface Plan {
   totalSpendUsd8: bigint;
   expectedLossUsd8: bigint;
   unsavedPools: number[];
+  /** Unsaved pools whose repayment fits the budget but not the limit for one action. Left out when empty. */
+  overActionLimit?: number[];
   haltReason?: HaltReason;
 }
 

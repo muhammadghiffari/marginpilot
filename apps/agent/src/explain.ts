@@ -52,6 +52,9 @@ export function explainPlan(plan: Plan, mandate: Mandate, vault: VaultSnapshot):
       ? 'none'
       : plan.unsavedPools.map((poolId) => `pool ${poolId}`).join(', ');
   lines.push(`Not done: ${unsaved}; reason: remaining budget or plan limits.`);
+  for (const poolId of plan.overActionLimit ?? []) {
+    lines.push(`- pool ${poolId}: the repayment it needs is above the limit for one action (${formatUsd8(mandate.maxPerActionUsd)}).`);
+  }
   if (plan.haltReason) {
     lines.push(`Halt: ${JSON.stringify(plan.haltReason)}.`);
   }

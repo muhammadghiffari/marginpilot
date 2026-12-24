@@ -77,12 +77,13 @@ function haltMessage(payload: unknown): string {
 export interface AppProps {
   initialState?: ApiState;
   initialHalt?: string;
+  initialPlan?: ApiPlan;
 }
 
-export function App({ initialState, initialHalt }: AppProps) {
+export function App({ initialState, initialHalt, initialPlan }: AppProps) {
   const [state, setState] = useState<ApiState | null>(initialState ?? null);
   const [draft, setDraft] = useState<MandateDraft | null>(null);
-  const [plan, setPlan] = useState<ApiPlan | null>(null);
+  const [plan, setPlan] = useState<ApiPlan | null>(initialPlan ?? null);
   const [text, setText] = useState(EXAMPLES[0] ?? '');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [runId, setRunId] = useState<string | null>(initialState?.runId ?? null);
@@ -373,7 +374,8 @@ export function App({ initialState, initialHalt }: AppProps) {
                 <div><span>Model expected loss</span><strong>{formatUsd8(plan.expectedLossUsd8)}</strong></div></div>
               <p className="residual"><strong>Not done &amp; residual risk:</strong> {plan.unsavedPools.length > 0
                 ? `Pools ${plan.unsavedPools.join(', ')} remain unprotected by this plan.`
-                : 'No known pool omitted by the model. Market conditions can still change.'}</p>
+                : 'No known pool omitted by the model. Market conditions can still change.'}
+                {mandate && plan.overActionLimit?.map((pool) => ` Pool ${pool} needs a repayment above the limit for one action (${formatUsd8(mandate.maxPerActionUsd)}).`)}</p>
             </> : <p className="empty-copy">A plan appears here when a rescue run observes the chain. No action is implied until it passes the vault gate.</p>}
             <button type="button" className="primary-button" onClick={() => void run()}
               disabled={!mandate || vault?.paused || busy !== null || running} aria-busy={busy === 'run'}>

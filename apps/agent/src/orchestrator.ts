@@ -541,6 +541,7 @@ export class RescueOrchestrator {
       totalSpendUsd8: plan.totalSpendUsd8,
       expectedLossUsd8: plan.expectedLossUsd8,
       unsavedPools: plan.unsavedPools,
+      ...(plan.overActionLimit ? { overActionLimit: plan.overActionLimit } : {}),
       ...(plan.haltReason ? { haltReason: plan.haltReason } : {}),
     });
     if (previous) {

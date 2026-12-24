@@ -423,6 +423,18 @@ describe('B-09 scenarios on MockChainPort (SIMULATED)', () => {
     expect(result.plan?.unsavedPools.length).toBeGreaterThan(0);
   });
 
+  test('a limit of $100 for one action: one loan saved, no refused try, and the reason is given', async () => {
+    const chain = new MockChainPort(chainConfig({ mandate: mandate({ maxPerActionUsd: 10_000_000_000n }) }));
+    let orch!: RescueOrchestrator;
+    const llm = new ScriptedLlm([...runTrace(), explainCurrent(orch), executeAll(orch), step(tool('finish_run'))]);
+    orch = orchestrator(chain, llm as never);
+    const result = await orch.run();
+    expect(result.state).toBe('COMPLETED_PARTIAL');
+    expect(result.ledger.map((entry) => entry.status)).toEqual(['mined']);
+    const explained = result.audit.find((entry) => entry.kind === 'plan.explained')?.data as { text: string };
+    expect(explained.text).toContain('pool 1: the repayment it needs is above the limit for one action ($100.00)');
+  });
+
   test('S3 price moves after action 1: replans with remaining budget, spend not reset', async () => {
     const inner = new MockChainPort(chainConfig());
     const chain = new ShockAfterFirstMined(inner);

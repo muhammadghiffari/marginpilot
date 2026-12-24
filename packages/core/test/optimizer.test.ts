@@ -3,7 +3,9 @@ import { describe, expect, test } from 'vitest';
 import {
   DEFAULT_OPTIMIZER_PARAMS,
   MAX_UINT256,
+  PlanSchema,
   candidateRepayLevels,
+  encodeJson,
   expectedLossUsd8,
   healthFactorWad,
   localThresholdBaseline,
@@ -63,6 +65,23 @@ describe('pinned fixture (OPTIMIZER §6, eval/worked_example.py)', () => {
     expect(Number(plan.expectedLossUsd8) / 1e8).toBeCloseTo(16.417875, 8);
     expect(plan.unsavedPools).toEqual([]);
     expect(plan.haltReason).toBeUndefined();
+  });
+
+  test('a repayment above the limit for one action is not planned, and its loan is named', () => {
+    // Useful amounts: pool 0 from $86.57, pool 1 from $123.64.
+    const plan = optimizeRescue(baseInput({ mandate: { ...fixtureMandate, maxPerActionUsd: 10_000_000_000n } }));
+    expect(plan.actions.map(({ action }) => [action.poolId, action.amount])).toEqual([[0, 86_570_000n]]);
+    expect(plan.unsavedPools).toEqual([1]);
+    expect(plan.overActionLimit).toEqual([1]);
+    expect(plan.haltReason).toBeUndefined();
+    expect(PlanSchema.parse(encodeJson(plan))).toEqual(plan); // the page reads it back
+  });
+
+  test('when no repayment fits the limit for one action, the plan says so and does not blame the budget', () => {
+    const plan = optimizeRescue(baseInput({ mandate: { ...fixtureMandate, maxPerActionUsd: 5_000_000_000n } }));
+    expect(plan.actions).toEqual([]);
+    expect(plan.overActionLimit).toEqual([0, 1]);
+    expect(plan.haltReason).toEqual({ kind: 'NEEDS_OWNER_DECISION', detail: expect.stringMatching(/limit for one action.*\$50\.00.*\$86\.57/) });
   });
 
   test('builds deterministic REPAY actions with consecutive nonces', () => {

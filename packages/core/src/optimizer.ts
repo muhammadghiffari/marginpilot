@@ -4,6 +4,7 @@ import { canonicalJson } from './schemas.js';
 import type {
   Address,
   Action,
+  HaltReason,
   Mandate,
   Plan,
   PositionSnapshot,
@@ -314,8 +315,20 @@ function roundToNearest(value: bigint, unit: bigint): bigint {
   return ((value + unit / 2n) / unit) * unit;
 }
 
+function dollars(usd8: bigint): string {
+  return `$${usd8 / 100_000_000n}.${((usd8 % 100_000_000n) / 1_000_000n).toString().padStart(2, '0')}`;
+}
+
 function makePlanId(plan: Omit<Plan, 'planId'>): `0x${string}` {
   return keccak256(stringToHex(canonicalJson(plan)));
+}
+
+function improves(positionLevels: RepayLevel[]): RepayLevel | undefined {
+  const none = positionLevels.find((level) => level.name === 'none');
+  if (none === undefined) return undefined;
+  return positionLevels.find(
+    (level) => level.name !== 'none' && level.expectedLossUsd8 < none.expectedLossUsd8,
+  );
 }
 
 export function optimizeRescue(input: OptimizerInput): Plan {
@@ -333,10 +346,17 @@ export function optimizeRescue(input: OptimizerInput): Plan {
   }
 
   const spendable = spendableUsd8(input.mandate, input.vault);
-  const levelsByPool = positions.map((position) => ({
-    position,
-    levels: candidateRepayLevels(position, input.prices, params, input.market),
-  }));
+  const perAction = input.mandate.maxPerActionUsd;
+  /** Pool -> its cheapest useful repayment, where every useful one is over the limit for one action. */
+  const overLimit = new Map<number, bigint>();
+  const levelsByPool = positions.map((position) => {
+    const all = candidateRepayLevels(position, input.prices, params, input.market);
+    const levels = all.filter((level) => level.spendUsd8 <= perAction);
+    const useful = improves(all);
+    // Over the budget too: then the budget is the reason, as before.
+    if (useful && !improves(levels) && useful.spendUsd8 <= spendable) overLimit.set(position.poolId, useful.spendUsd8);
+    return { position, all, levels };
+  });
 
   let best:
     | { levels: RepayLevel[]; loss: bigint; spend: bigint; key: [bigint, bigint, string] }
@@ -371,17 +391,10 @@ export function optimizeRescue(input: OptimizerInput): Plan {
   if (best === undefined) throw new Error('optimizer found no feasible combination; unreachable with the none level');
   const chosen = best;
 
-  const improves = (positionLevels: RepayLevel[]): RepayLevel | undefined => {
-    const none = positionLevels.find((level) => level.name === 'none');
-    if (none === undefined) return undefined;
-    return positionLevels.find(
-      (level) => level.name !== 'none' && level.expectedLossUsd8 < none.expectedLossUsd8,
-    );
-  };
-  const usefulLevels = levelsByPool.flatMap(({ levels }) => {
-    const none = levels.find((level) => level.name === 'none');
+  const usefulLevels = levelsByPool.flatMap(({ all }) => {
+    const none = all.find((level) => level.name === 'none');
     if (none === undefined) return [];
-    return levels.filter((level) => level.name !== 'none' && level.expectedLossUsd8 < none.expectedLossUsd8);
+    return all.filter((level) => level.name !== 'none' && level.expectedLossUsd8 < none.expectedLossUsd8);
   });
   const anyImprovement = usefulLevels.length > 0;
   const feasibleImprovement = usefulLevels.some((level) => level.spendUsd8 <= spendable);
@@ -392,22 +405,24 @@ export function optimizeRescue(input: OptimizerInput): Plan {
 
   const unsavedPools: number[] = [];
   const selectedActions: { position: PositionSnapshot; level: RepayLevel; none: RepayLevel }[] = [];
-  levelsByPool.forEach(({ position, levels }, index) => {
+  levelsByPool.forEach(({ position, all, levels }, index) => {
     const level = chosen.levels[index];
     const none = levels.find((candidate) => candidate.name === 'none');
     if (level === undefined || none === undefined) throw new Error(`missing chosen level for pool ${position.poolId}`);
-    if (level.name === 'none' && improves(levels) !== undefined) unsavedPools.push(position.poolId);
+    if (level.name === 'none' && improves(all) !== undefined) unsavedPools.push(position.poolId);
     if (level.amount > 0n) selectedActions.push({ position, level, none });
   });
 
-  const haltReason =
-    selectedActions.length === 0 && anyImprovement && !feasibleImprovement
-      ? {
-          kind: 'BUDGET_INSUFFICIENT' as const,
-          neededUsd8: cheapestUseful ?? 0n,
-          availableUsd8: spendable,
-        }
-      : undefined;
+  let haltReason: HaltReason | undefined;
+  if (selectedActions.length === 0 && anyImprovement && !feasibleImprovement) {
+    haltReason = { kind: 'BUDGET_INSUFFICIENT', neededUsd8: cheapestUseful ?? 0n, availableUsd8: spendable };
+  } else if (selectedActions.length === 0 && overLimit.size > 0) {
+    const cheapest = [...overLimit.values()].reduce((least, spend) => (spend < least ? spend : least));
+    haltReason = {
+      kind: 'NEEDS_OWNER_DECISION',
+      detail: `no repayment fits the limit for one action (${dollars(perAction)}); the smallest useful one costs ${dollars(cheapest)}`,
+    };
+  }
 
   const actions = selectedActions.map(({ position, level, none }, actionIndex): { action: Action; rationale: Plan['actions'][number]['rationale'] } => ({
     action: {
@@ -441,6 +456,7 @@ export function optimizeRescue(input: OptimizerInput): Plan {
     totalSpendUsd8: actions.reduce((sum, { rationale }) => sum + rationale.spendUsd8, 0n),
     expectedLossUsd8: chosen.loss,
     unsavedPools: [...new Set(unsavedPools)].sort((a, b) => a - b),
+    ...(overLimit.size === 0 ? {} : { overActionLimit: [...overLimit.keys()] }),
     ...(haltReason === undefined ? {} : { haltReason }),
   };
   return { planId: makePlanId(partialPlan), ...partialPlan };
