@@ -13,6 +13,7 @@ import {
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
 
+import { ATTACK_IDS, runAttack } from '../demo/attacks.js';
 import { DemoRuntime, DemoSignerNotConfiguredError } from '../demo/runtime.js';
 import { ChainTransactionError, OwnerSignerNotConfiguredError } from '../chain/viem-port.js';
 import { DraftHasClarificationsError, MandateCompileError } from '../mandate/compile.js';
@@ -61,6 +62,7 @@ const ShockBody = z
       .optional(),
   })
   .strict();
+const AttackBody = z.object({ id: z.enum(ATTACK_IDS) }).strict();
 const InjectBody = z
   .object({
     kind: z.enum(['poolPause', 'swapBroken', 'stalePrice', 'poisonNote']),
@@ -345,6 +347,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       chain: runtime.chain,
       registry: runtime.registry,
       autoExecute: body.autoExecute,
+      marketNotes: () => runtime.notes.map((note) => note.text),
     });
     if (body.autoExecute) void session.start();
     return sendJson(reply, 202, { runId, state: session.state });
@@ -472,6 +475,12 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     const body = InjectBody.parse(request.body);
     const result = await runtime.inject(body.kind, body.value);
     return sendJson(reply, 200, { ...(result as Record<string, unknown>), simulated: runtime.simulated });
+  });
+
+  app.post('/api/demo/attack', async (request, reply) => {
+    if (!options.demoMode || !runtime.simulated) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
+    const body = AttackBody.parse(request.body);
+    return sendJson(reply, 200, { ...(await runAttack(body.id)), simulated: true });
   });
 
   app.post('/api/demo/reset', async (_request, reply) => {

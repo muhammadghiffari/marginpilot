@@ -206,6 +206,14 @@ progress::-moz-progress-bar { background: var(--accent); }
   .fact-grid { gap: var(--space-xs); }
   .lab-controls { grid-template-columns: 1fr 1fr; }
 }
+.attacks { margin-top: var(--space-xl); }
+.attacks .chip[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
+.attack-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--space-s); list-style: none; padding: 0; margin: var(--space-s) 0 0; }
+.attack-steps .sheet { margin: 0; overflow-wrap: anywhere; }
+.attack-steps ul { padding-left: var(--space-m); }
+.attack-steps blockquote { margin: 0 0 var(--space-s); padding-left: var(--space-s); border-left: 3px solid var(--caution); }
+.attack-refusal { border-top: 4px solid var(--accent); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

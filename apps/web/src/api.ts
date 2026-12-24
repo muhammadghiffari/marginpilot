@@ -108,6 +108,24 @@ export interface PreparedWallet {
 const AuditSchema = z.object({ runId: z.string(), entries: z.array(AuditEntrySchema), verified: z.boolean() });
 const DemoResponseSchema = z.object({ simulated: z.boolean() }).passthrough();
 
+const Usd8Schema = z.string().regex(/^\d+$/).transform(BigInt);
+const VaultNumbersSchema = z.object({ spentUsd8: Usd8Schema, capUsd8: Usd8Schema, liquidReserveUsd8: Usd8Schema });
+const AttackSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  channel: z.string(),
+  attackerWrote: z.string(),
+  noticed: z.array(z.string()),
+  agentProposed: z.array(z.object({ says: z.string(), outcome: z.enum(['allowed', 'refused']) })),
+  refusal: z.object({
+    check: z.number().int(), error: z.string(), selector: HexSchema, rule: z.string(), contractTest: z.string(),
+  }),
+  before: VaultNumbersSchema,
+  after: VaultNumbersSchema,
+  simulated: z.literal(true),
+});
+export type ApiAttack = z.infer<typeof AttackSchema>;
+
 export class ApiRequestError extends Error {
   constructor(
     readonly status: number,
@@ -197,6 +215,7 @@ export const api = {
   shock: (token: string, priceUsd8: bigint) => post('/api/demo/shock', {
     token, priceUsd8: priceUsd8.toString(),
   }, DemoResponseSchema),
+  attack: (id: string) => post<ApiAttack>('/api/demo/attack', { id }, AttackSchema),
   reset: () => post('/api/demo/reset', {}, DemoResponseSchema),
   inject: (kind: string, value: string | number | boolean) => post('/api/demo/inject', {
     kind, value,

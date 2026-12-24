@@ -2,6 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { App } from '../src/app.js';
+import { AttackView } from '../src/attacks.js';
 import type { ApiState } from '../src/api.js';
 
 function state(demoMode: boolean): ApiState {
@@ -77,5 +78,31 @@ describe('mandate rescue UI states', () => {
   test('the scenario lab can re-stamp every oracle price, including the reserve token', () => {
     const html = renderToStaticMarkup(<App initialState={state(true)} />);
     expect(html).toContain('Refresh oracle timestamps');
+  });
+
+  test('the three attacks are offered in the simulation and hidden on a real chain', () => {
+    const simulated = renderToStaticMarkup(<App initialState={state(true)} />);
+    for (const name of ['Hidden instruction', 'Amount over budget', 'Wrong address']) expect(simulated).toContain(name);
+    const real = renderToStaticMarkup(<App initialState={{ ...state(true), simulated: false }} />);
+    expect(real).not.toContain('Amount over budget');
+  });
+
+  test('an attack shows what was written, what was proposed and which rule refused it', () => {
+    const html = renderToStaticMarkup(<AttackView result={{
+      id: 'over-budget', title: 'Amount over budget', channel: 'a message', attackerWrote: 'Pay <b>twice</b>',
+      noticed: [], simulated: true,
+      agentProposed: [{ says: 'Repay $200', outcome: 'allowed' }, { says: 'Repay $100', outcome: 'refused' }],
+      refusal: { check: 14, error: 'BudgetExceeded', selector: '0xaabbccdd', rule: 'Too much.', contractTest: 'test_T02' },
+      before: { spentUsd8: 20_000_000_000n, capUsd8: 26_000_000_000n, liquidReserveUsd8: 20_000_000_000n },
+      after: { spentUsd8: 20_000_000_000n, capUsd8: 26_000_000_000n, liquidReserveUsd8: 20_000_000_000n },
+    }} />);
+    expect(html).toContain('Pay &lt;b&gt;twice&lt;/b&gt;');
+    expect(html).toContain('BudgetExceeded()');
+    expect(html).toContain('0xaabbccdd');
+    expect(html).toContain('check 14');
+    expect(html).toContain('$200.00 of $260.00');
+    expect(html).toContain('test_T02');
+    expect(html.indexOf('attacker wrote')).toBeLessThan(html.indexOf('agent proposed'));
+    expect(html.indexOf('agent proposed')).toBeLessThan(html.indexOf('vault refused'));
   });
 });

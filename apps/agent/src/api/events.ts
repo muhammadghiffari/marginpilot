@@ -39,6 +39,7 @@ export interface RunSessionOptions {
   chain: ChainPort;
   registry: TokenRegistry;
   autoExecute: boolean;
+  marketNotes?: () => readonly string[];
   now?: () => number;
   maxToolCalls?: number;
   maxReplans?: number;
@@ -156,6 +157,7 @@ export class RunSession {
       registry: options.registry,
       runId: this.runId,
       audit: this.auditLog,
+      ...(options.marketNotes ? { marketNotes: options.marketNotes } : {}),
       ...(options.now ? { now: options.now } : {}),
       ...(options.maxToolCalls ? { maxToolCalls: options.maxToolCalls } : {}),
       ...(options.maxReplans ? { maxReplans: options.maxReplans } : {}),

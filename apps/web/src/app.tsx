@@ -6,6 +6,7 @@ import {
   type MandateDraft,
 } from '@marginpilot/core';
 import { api, connectRunEvents, parsePlanEvent, type ApiEvent, type ApiPlan, type ApiState } from './api.js';
+import { Attacks } from './attacks.js';
 import { budgetUsedPercent, formatHealth, formatUsd8, healthBand, remainingBudgetUsd8 } from './format.js';
 
 const EXAMPLES = [
@@ -476,6 +477,7 @@ export function App({ initialState, initialHalt }: AppProps) {
           </details>}
         </aside>
       </main>
+      {state?.simulated && state.demoMode && <Attacks />}
       <footer className="footer">
         <span>MarginPilot · {state?.simulated ? 'SIMULATED market' : `chain ${state?.chainId ?? '—'} · ${state?.mode ?? 'CHAIN'}`}</span>
         <span>{state?.simulated ? 'SIMULATED lending market' : 'Deployed test market'} · not financial advice</span>
