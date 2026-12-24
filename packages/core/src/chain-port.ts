@@ -49,6 +49,8 @@ export interface ChainPort extends Partial<MandateWriter> {
   demoSetSwapBroken?(broken: boolean): Promise<Hex>;
   /** Restore the demo market to its deployment baseline (unpause, reseed, fresh prices, reserve top-up). */
   demoResetMarket?(baseline: MarketBaseline): Promise<Hex[]>;
+  /** True while an earlier unpause has no known result: it may still open a paused vault. */
+  unpausePending?(): Promise<boolean>;
   /** Native balance of the executor hot key, for the public-demo gas guard. */
   executorBalance?(): Promise<bigint>;
 }

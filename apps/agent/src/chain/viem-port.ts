@@ -82,6 +82,14 @@ export class ChainTransactionError extends Error {
   }
 }
 
+/** The pause was sent, but an earlier unpause may still open the vault. */
+export class PauseUnknownError extends Error {
+  constructor(readonly txHash: Hex) {
+    super(`pause ${txHash} was sent, but the vault may still open`);
+    this.name = 'PauseUnknownError';
+  }
+}
+
 export interface ContractAction {
   mandateId: bigint;
   nonce: bigint;
@@ -560,7 +568,32 @@ export class ViemChainPort implements ChainPort, MandateWriter {
     };
   }
 
+  /** Owner nonce of an unpause without a known result. Lost when the server restarts. */
+  private openUnpauseNonce?: number | undefined;
+
+  /** The unpause can no longer arrive once the chain has used its nonce, for this or another transaction. */
+  async unpausePending(): Promise<boolean> {
+    if (this.openUnpauseNonce === undefined) return false;
+    const { account } = this.owner();
+    const address = typeof account === 'string' ? account : account.address;
+    const used = await this.publicClient.getTransactionCount({ address, blockTag: 'latest' }).catch(() => 0);
+    if (used <= this.openUnpauseNonce) return true;
+    this.openUnpauseNonce = undefined;
+    return false;
+  }
+
+  /** Owner and executor have separate nonces, so an unpause sent earlier can be mined after this pause. */
   async pause(): Promise<Hex> {
+    const first = await this.sendPause();
+    if (this.openUnpauseNonce === undefined) return first;
+    if (await this.unpausePending()) throw new PauseUnknownError(first);
+    const last = await this.sendPause(); // the unpause may have been mined after the first pause
+    const vault = await this.getVault().catch(() => undefined);
+    if (!vault?.paused) throw new PauseUnknownError(last);
+    return last;
+  }
+
+  private async sendPause(): Promise<Hex> {
     const hash = await this.executorWallet.writeContract({
       address: this.config.vault,
       abi: MANDATE_VAULT_ABI,
@@ -672,7 +705,11 @@ export class ViemChainPort implements ChainPort, MandateWriter {
     }
     // Last: a paused vault stays closed until the whole market is repaired.
     if (vault.paused) {
-      await send({ address: this.config.vault, abi: MANDATE_VAULT_ABI, functionName: 'unpause', args: [], account, chain: wallet.chain });
+      const address = typeof account === 'string' ? account : account.address;
+      const nonce = await this.publicClient.getTransactionCount({ address, blockTag: 'pending' });
+      this.openUnpauseNonce = nonce; // before sending: the answer to the send can get lost too
+      await send({ address: this.config.vault, abi: MANDATE_VAULT_ABI, functionName: 'unpause', args: [], account, chain: wallet.chain, nonce });
+      this.openUnpauseNonce = undefined;
     }
     return hashes;
   }

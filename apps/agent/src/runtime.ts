@@ -356,8 +356,9 @@ export class AgentRuntime {
     return this.chain.pause();
   }
 
+  /** False while an unpause may still arrive: then a pause must be sent again. */
   async isPaused(): Promise<boolean> {
-    return (await this.chain.getVault()).paused;
+    return (await this.chain.getVault()).paused && !(await this.chain.unpausePending?.());
   }
 
   /** True when this chain can repair the demo market (real chain with an owner signer). */

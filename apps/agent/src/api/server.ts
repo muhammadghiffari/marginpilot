@@ -15,7 +15,7 @@ import { z } from 'zod';
 
 import { ATTACK_IDS, runAttack } from '../demo/attacks.js';
 import { DemoRuntime, DemoSignerNotConfiguredError } from '../demo/runtime.js';
-import { ChainTransactionError, OwnerSignerNotConfiguredError } from '../chain/viem-port.js';
+import { ChainTransactionError, PauseUnknownError, OwnerSignerNotConfiguredError } from '../chain/viem-port.js';
 import { DraftHasClarificationsError, MandateCompileError, MAX_COMPILE_TEXT } from '../mandate/compile.js';
 import {
   AgentRuntime,
@@ -368,6 +368,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     if (error instanceof OwnerSignerNotConfiguredError) {
       return sendJson(reply, 503, { error: 'OwnerSignerNotConfigured' });
     }
+    if (error instanceof PauseUnknownError) return sendJson(reply, 502, { error: 'PauseUnknown', txHash: error.txHash });
     if (error instanceof ChainTransactionError || error instanceof MandateTxUnknownError) {
       return sendJson(reply, 502, { error: 'ChainTransactionFailed', txHash: error.txHash });
     }
@@ -527,7 +528,11 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       return paused ? null : pauseVault(visitor);
     })().finally(() => { visitor.pausing = undefined; });
     // "Already paused" is only true when no job can open the vault again.
-    const txHash = (await visitor.pausing) ?? (await visitor.job) ?? null;
+    const sent = await visitor.pausing.catch((error: unknown) => {
+      if (visitor.job && error instanceof PauseUnknownError) return null; // the pause after the job decides
+      throw error;
+    });
+    const txHash = sent ?? (await visitor.job) ?? null;
     if (txHash === null) return sendJson(reply, 409, { error: 'AlreadyPaused' });
     return sendJson(reply, 200, { txHash, paused: true });
   });

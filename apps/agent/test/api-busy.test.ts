@@ -3,6 +3,7 @@ import { MockChainPort, type SubmitResult, type TxStatus } from '@marginpilot/co
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { buildServer, type BuildServerOptions } from '../src/api/server.js';
+import { PauseUnknownError } from '../src/chain/viem-port.js';
 import { loadConfig } from '../src/config.js';
 import { DemoRuntime } from '../src/demo/runtime.js';
 
@@ -195,6 +196,34 @@ describe('the kill switch wins against a reset', () => {
     finish.open();
     expect(await Promise.all([press, reset])).toEqual([500, 500]);
     expect(await status(post('/api/vault/pause'))).toBe(200);
+    expect(vault.paused).toBe(true);
+  });
+
+  test('an unpause without a known result gives 502 PauseUnknown, never "paused" or "already paused"', async () => {
+    await make({ pauseCooldownMs: 60_000 });
+    const { vault } = slowReset();
+    vault.paused = true;
+    const pause = vi.spyOn(runtime.chain, 'pause').mockRejectedValue(new PauseUnknownError(HASH));
+    Object.assign(runtime.chain, { unpausePending: async () => true });
+    for (let press = 1; press <= 2; press += 1) {
+      const answer = await post('/api/vault/pause');
+      expect([answer.statusCode, answer.json()]).toEqual([502, { error: 'PauseUnknown', txHash: HASH }]);
+      expect(pause).toHaveBeenCalledTimes(press);
+    }
+  });
+
+  test('a press while the unpause is on its way hears the result after the reset', async () => {
+    await make();
+    const { vault, unpause, finish } = slowReset();
+    vault.paused = true;
+    const reset = status(post('/api/demo/reset'));
+    unpause.open();
+    await tick();
+    vi.spyOn(runtime.chain, 'pause').mockRejectedValueOnce(new PauseUnknownError(HASH));
+    const press = status(post('/api/vault/pause'));
+    await tick();
+    finish.open();
+    expect(await Promise.all([press, reset])).toEqual([200, 200]);
     expect(vault.paused).toBe(true);
   });
 

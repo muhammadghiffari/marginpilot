@@ -143,6 +143,8 @@ export class ApiRequestError extends Error {
             ? signatureMismatchMessage(details)
             : code === 'Busy'
               ? 'Another step on this market is still in progress. Try again when it is done.'
+            : code === 'PauseUnknown'
+              ? 'The pause was sent, but an earlier unpause has no result yet and may still open the vault. Watch the vault state and press the kill switch again if it opens.'
             : code === 'RunAlreadyActive'
               ? 'A run is still active. Try again when it has ended.'
             : code === 'WalletPreparationRequired' || code === 'MandateIdChanged'

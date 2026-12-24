@@ -27,6 +27,7 @@ describe('API error handling', () => {
     await expect(api.run()).rejects.toThrow(/many runs.*60 seconds/i);
     vi.unstubAllGlobals();
     expect(new ApiRequestError(429, 'RateLimitExceeded').message).toBe('Too many requests. Wait a moment and retry.');
+    expect(new ApiRequestError(502, 'PauseUnknown').message).toContain('may still open the vault');
     expect(new ApiRequestError(409, 'RunAlreadyActive').message).toContain('A run is still active');
   });
 
