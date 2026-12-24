@@ -23,7 +23,7 @@ Load assumed: the public demo runs as a simulation on one 512 MB server with up 
    - **Problem:** Tested: "You can't borrow", "Borrowing is not allowed" and "Don’t borrow more" (curly apostrophe) give `allowBorrow = true`. "You can't swap" allows swaps. "Do not touch my ETH" does not lock ETH. "Repay only" still allows adding collateral (the deposit behind a loan). No question is asked, and the safe answer of the model is ignored.
    - **Fix:** Turn curly apostrophes into straight ones. Accept `do not`, `can't`, `cannot` and `not allowed` before or after the word. Accept "repay only". If the text and the model disagree, use the stricter answer or ask. Add these sentences as tests.
    - **If we skip it:** An owner can sign a permission that is wider than their words. The page shows the draft before signing, and the server key refuses borrow and swap on a real chain, but the owner's own wallet does not have that limit.
-   - **Status:** fixed in four rounds (33d334d, 4294474, 8deaadd, 413d4b5). The third fix let an old answer beat newer text. The review found that the first fix, a list of words, still gave borrow and swap permissions with conditions or a later "no". Now only a fully understood clause gives a permission.
+   - **Status:** fixed in five rounds (33d334d, 4294474, 8deaadd, 413d4b5, 4d47f3a). After the fourth fix an old "yes" could still beat a repeated "Do not borrow.", and words behind an answer were lost, because answers were lines in the text. The third fix let an old answer beat newer text. The review found that the first fix, a list of words, still gave borrow and swap permissions with conditions or a later "no". Now only a fully understood clause gives a permission.
 
 3. **A payment that really happened can be missing from the report** (`apps/agent/src/orchestrator.ts:L817-835`, `L916-932`)
    - **What this is:** After a transaction is confirmed, the agent reads the new state and then writes the payment to its list.
@@ -65,7 +65,7 @@ Load assumed: the public demo runs as a simulation on one 512 MB server with up 
    - **Problem:** Tested: the example "Scarce budget · $150 cap" gives questions about the budget. After the answer "$150" it asks the same questions again. The same happens with $200, so the person can never sign.
    - **Fix:** Build the fixed answer from the amounts that `extractTotalBudgetCandidates` finds when there is exactly one amount. Add one test for each example on the page.
    - **If we skip it:** A judge who presses the second example reaches a dead end.
-   - **Status:** fixed in four rounds (33d334d, 4294474, 8deaadd, 413d4b5). The third fix let an old budget answer beat a newer budget. The second fix asked only about clauses with certain words. The first fix still took a debt or a time as the budget and dropped some limits without a word.
+   - **Status:** fixed in five rounds (33d334d, 4294474, 8deaadd, 413d4b5, 4d47f3a). After the fourth fix an old "$500" still beat a newer "Budget $0.". The third fix let an old budget answer beat a newer budget. The second fix asked only about clauses with certain words. The first fix still took a debt or a time as the budget and dropped some limits without a word.
 
 9. **The web server library has known security holes** (`apps/agent/package.json:L17`, `fastify` 5.6.1)
    - **What this is:** Fastify receives all requests from the internet.

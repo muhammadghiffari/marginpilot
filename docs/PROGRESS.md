@@ -13,7 +13,7 @@
 
 | ID | Result | Proof |
 |---|---|---|
-| R1 All checks from a fresh clone | **partly** | `scripts/verify-all.sh` is green with 150 contract tests and 630 TypeScript tests, nothing left out: `docs/evidence/verify-all-third-review-2026-12-25.txt`. That run used the working copy. It stays partly until `verify-all.sh` has run in a fresh clone with submodules. On a local chain the rescue completes: `evidence/anvil-e2e-20261224T174627Z.json` |
+| R1 All checks from a fresh clone | **partly** | `scripts/verify-all.sh` is green with 150 contract tests and 646 TypeScript tests, nothing left out: `docs/evidence/verify-all-fourth-review-2026-12-25.txt`. That run used the working copy. It stays partly until `verify-all.sh` has run in a fresh clone with submodules. On a local chain the rescue completes: `evidence/anvil-e2e-20261224T180113Z.json` |
 | R2 The same checks on GitHub | **not shown** | `.github/workflows/verify.yml` is written. Nothing was pushed |
 | R3 Demo without wallet, funds or key | pass on this computer | `apps/web/test/browser_demo.py`. Not online yet, and the container was not built |
 | R4 Three attacks | pass | `apps/agent/test/attacks.test.ts`, `docs/evidence/attacks-1440.png` |
