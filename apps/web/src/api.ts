@@ -141,10 +141,12 @@ export class ApiRequestError extends Error {
           ? 'Answer the open questions before signing a mandate.'
           : code === 'InvalidOwnerSignature' || code === 'OwnerSignerMismatch'
             ? signatureMismatchMessage(details)
+            : code === 'Busy'
+              ? 'Another step on this market is still in progress. Try again when it is done.'
             : code === 'WalletPreparationRequired' || code === 'MandateIdChanged'
               ? 'The mandate changed while you were signing. Draft and sign again.'
               : code === 'ChainTransactionFailed'
-                ? 'The chain transaction was broadcast but not confirmed. Check the explorer before retrying.'
+                ? `The chain transaction ${typeof details.txHash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(details.txHash) ? `${details.txHash} ` : ''}was broadcast but not confirmed. Check the explorer before retrying.`
                 : status === 429
                   ? tooManyMessage(code, details)
                   : status >= 500

@@ -25,6 +25,7 @@ import {
   MandateNotInstalledError,
   OwnerSignerMismatchError,
   DemoEnvelopeViolationError,
+  MandateTxUnknownError,
   ResetNotSupportedError,
 } from '../runtime.js';
 import { Cooldown, SECURITY_HEADERS, originAllowed } from './guards.js';
@@ -51,15 +52,15 @@ const PrepareBody = z.object({ draft: MandateDraftSchema }).strict();
 const RunBody = z.object({ autoExecute: z.boolean() }).strict();
 const RunParams = z.object({ id: z.string().min(1).max(120) }).strict();
 const AuditQuery = z.object({ run: z.string().min(1).max(120).optional() }).strict();
+/** A price of 0 or a huge number breaks the arithmetic of the test contracts, and then no state can be read. */
+const MIN_PRICE_USD8 = 1_000_000n; // 1 cent
+const MAX_PRICE_USD8 = 1_000_000n * 100_000_000n;
+const MAX_UPDATED_AT = 100_000_000_000n; // the year 5138
 const ShockBody = z
   .object({
     token: AddressSchema,
-    priceUsd8: z.union([z.string().regex(/^(0|[1-9]\d*)$/), z.number().int().nonnegative()]).transform(String).transform(BigInt),
-    updatedAt: z
-      .union([z.string().regex(/^(0|[1-9]\d*)$/), z.number().int().nonnegative()])
-      .transform(String)
-      .transform(BigInt)
-      .optional(),
+    priceUsd8: Uint256String.refine((value) => value >= MIN_PRICE_USD8 && value <= MAX_PRICE_USD8, 'must be $0.01 to $1,000,000'),
+    updatedAt: Uint256String.refine((value) => value <= MAX_UPDATED_AT, 'must be a time in seconds').optional(),
   })
   .strict();
 const AttackBody = z.object({ id: z.enum(ATTACK_IDS) }).strict();
@@ -142,10 +143,23 @@ export interface BuildServerOptions {
   addressFactor?: number;
   /** With visitors: new ones from one address at once. After that, one more every 10 seconds. */
   newVisitorCapacity?: number;
+  /** How long a run may wait for approval. */
+  approvalTimeoutMs?: number;
 }
 
 function sendJson(reply: FastifyReply, status: number, value: unknown): FastifyReply {
   return reply.code(status).type('application/json; charset=utf-8').send(JSON.stringify(encodeJson(value)));
+}
+
+/** One owner job at a time: they share a wallet, and a reset writes over what a run or a price change did. */
+async function exclusive(visitor: Visitor, reply: FastifyReply, work: () => Promise<FastifyReply>): Promise<FastifyReply> {
+  if (visitor.busy) return sendJson(reply, 409, { error: 'Busy' });
+  visitor.busy = true;
+  try {
+    return await work();
+  } finally {
+    visitor.busy = false;
+  }
 }
 
 function tooMany(reply: FastifyReply, error: string, retryAfterSeconds: number): FastifyReply {
@@ -315,7 +329,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     if (error instanceof OwnerSignerNotConfiguredError) {
       return sendJson(reply, 503, { error: 'OwnerSignerNotConfigured' });
     }
-    if (error instanceof ChainTransactionError) {
+    if (error instanceof ChainTransactionError || error instanceof MandateTxUnknownError) {
       return sendJson(reply, 502, { error: 'ChainTransactionFailed', txHash: error.txHash });
     }
     if (error instanceof MandateNotInstalledError) {
@@ -349,60 +363,54 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.post('/api/mandate/confirm', async (request, reply) => {
-    const { runtime } = visitorOf(request, reply);
+    const visitor = visitorOf(request, reply);
+    const { runtime } = visitor;
     const body = ConfirmBody.parse(request.body);
     if (body.ownerMode === 'wallet') {
-      if (!body.signature || !body.mandate || body.deadline === undefined) {
+      const { draft, signature, mandate, deadline } = body;
+      if (!signature || !mandate || deadline === undefined) {
         return sendJson(reply, 400, { error: 'WalletPreparationRequired' });
       }
-      const confirmed = await runtime.confirmWithSignature(
-        body.draft,
-        body.signature as `0x${string}`,
-        body.mandate,
-        body.deadline,
-      );
-      return sendJson(reply, 200, confirmed);
+      return exclusive(visitor, reply, async () =>
+        sendJson(reply, 200, await runtime.confirmWithSignature(draft, signature as `0x${string}`, mandate, deadline)));
     }
     if (!options.demoMode) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
-    const confirmed = await runtime.confirm(body.draft);
-    return sendJson(reply, 200, confirmed);
+    return exclusive(visitor, reply, async () => sendJson(reply, 200, await runtime.confirm(body.draft)));
   });
 
   app.post('/api/run', async (request, reply) => {
     const visitor = visitorOf(request, reply);
     const { runtime, runs } = visitor;
     const body = RunBody.parse(request.body);
-    if (visitor.starting || runs.all().some((run) => run.active)) {
+    if (runs.all().some((run) => run.active)) {
       const latest = runs.latest();
       return sendJson(reply, 409, { error: 'RunAlreadyActive', ...(latest ? { runId: latest.runId } : {}) });
     }
-    const waitMs = runCooldown.remainingMs();
-    if (waitMs > 0) return tooMany(reply, 'RunCooldown', Math.ceil(waitMs / 1_000));
-    if (!ownLimitsOf(visitor).runs.take('') || !runLimiter.take(ipOf(request))) {
-      return tooMany(reply, 'RunRateLimitExceeded', Math.ceil(1 / runRefill));
-    }
-    if (options.minExecutorBalanceWei !== undefined) {
-      visitor.starting = true; // nobody else may start while this one waits for the answer
-      try {
+    return exclusive(visitor, reply, async () => {
+      const waitMs = runCooldown.remainingMs();
+      if (waitMs > 0) return tooMany(reply, 'RunCooldown', Math.ceil(waitMs / 1_000));
+      if (!ownLimitsOf(visitor).runs.take('') || !runLimiter.take(ipOf(request))) {
+        return tooMany(reply, 'RunRateLimitExceeded', Math.ceil(1 / runRefill));
+      }
+      if (options.minExecutorBalanceWei !== undefined) {
         const balance = await runtime.executorBalance();
         if (balance !== null && balance < options.minExecutorBalanceWei) {
           return sendJson(reply, 503, { error: 'ExecutorLowBalance' });
         }
-      } finally {
-        visitor.starting = false;
       }
-    }
-    runCooldown.mark();
-    const runId = `run-${Date.now().toString(36)}-${runs.all().length + 1}`;
-    const session = runs.create({
-      runId,
-      chain: runtime.chain,
-      registry: runtime.registry,
-      autoExecute: body.autoExecute,
-      marketNotes: () => runtime.notes.map((note) => note.text),
+      runCooldown.mark();
+      const runId = `run-${Date.now().toString(36)}-${runs.all().length + 1}`;
+      const session = runs.create({
+        runId,
+        chain: runtime.chain,
+        registry: runtime.registry,
+        autoExecute: body.autoExecute,
+        marketNotes: () => runtime.notes.map((note) => note.text),
+        ...(options.approvalTimeoutMs === undefined ? {} : { approvalTimeoutMs: options.approvalTimeoutMs }),
+      });
+      if (body.autoExecute) void session.start();
+      return sendJson(reply, 202, { runId, state: session.state });
     });
-    if (body.autoExecute) void session.start();
-    return sendJson(reply, 202, { runId, state: session.state });
   });
 
   app.get('/api/run/:id/events', async (request, reply) => {
@@ -452,24 +460,34 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     const session = runs.get(params.id);
     if (!session) return sendJson(reply, 404, { error: 'RunNotFound' });
     if (session.state !== 'AWAITING_APPROVAL') {
-      return sendJson(reply, 409, { error: 'RunNotAwaitingApproval', state: session.state });
+      return sendJson(reply, 409, { error: session.expired ? 'RunApprovalExpired' : 'RunNotAwaitingApproval', state: session.state });
     }
     void session.start();
     return sendJson(reply, 202, { runId: session.runId, state: session.state });
   });
 
   app.post('/api/vault/pause', async (request, reply) => {
-    const { runtime } = visitorOf(request, reply);
+    const visitor = visitorOf(request, reply);
+    const { runtime } = visitor;
     const waitMs = pauseCooldown.remainingMs();
     if (waitMs > 0) {
       reply.header('Retry-After', String(Math.ceil(waitMs / 1_000)));
       return sendJson(reply, 429, { error: 'PauseCooldown' });
     }
-    if (await runtime.isPaused()) return sendJson(reply, 409, { error: 'AlreadyPaused' });
-    pauseCooldown.mark();
-    const txHash = await runtime.pause();
-    const vault = await runtime.chain.getVault();
-    return sendJson(reply, 200, { txHash, paused: vault.paused });
+    visitor.pausing ??= (async () => {
+      // A chain that does not answer must not hold up the kill switch: then just send the pause.
+      const paused = await Promise.race([
+        runtime.isPaused().catch(() => false),
+        new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), 3_000).unref(); }),
+      ]);
+      if (paused) return null;
+      const txHash = await runtime.pause(); // resolves only after the transaction worked
+      pauseCooldown.mark();
+      return txHash;
+    })().finally(() => { visitor.pausing = undefined; });
+    const txHash = await visitor.pausing;
+    if (txHash === null) return sendJson(reply, 409, { error: 'AlreadyPaused' });
+    return sendJson(reply, 200, { txHash, paused: true });
   });
 
   app.get('/api/state', async (request, reply) => {
@@ -524,19 +542,25 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.post('/api/demo/shock', async (request, reply) => {
-    const { runtime } = visitorOf(request, reply);
+    const visitor = visitorOf(request, reply);
+    const { runtime } = visitor;
     if (!options.demoMode) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
     const body = ShockBody.parse(request.body);
-    const txHash = await runtime.shock(body.token, body.priceUsd8, body.updatedAt);
-    return sendJson(reply, 200, { txHash, simulated: runtime.simulated });
+    return exclusive(visitor, reply, async () => {
+      const txHash = await runtime.shock(body.token, body.priceUsd8, body.updatedAt);
+      return sendJson(reply, 200, { txHash, simulated: runtime.simulated });
+    });
   });
 
   app.post('/api/demo/inject', async (request, reply) => {
-    const { runtime } = visitorOf(request, reply);
+    const visitor = visitorOf(request, reply);
+    const { runtime } = visitor;
     if (!options.demoMode) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
     const body = InjectBody.parse(request.body);
-    const result = await runtime.inject(body.kind, body.value);
-    return sendJson(reply, 200, { ...(result as Record<string, unknown>), simulated: runtime.simulated });
+    return exclusive(visitor, reply, async () => {
+      const result = await runtime.inject(body.kind, body.value);
+      return sendJson(reply, 200, { ...(result as Record<string, unknown>), simulated: runtime.simulated });
+    });
   });
 
   app.post('/api/demo/attack', async (request, reply) => {
@@ -556,13 +580,13 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       reply.header('Retry-After', String(Math.ceil(waitMs / 1_000)));
       return sendJson(reply, 429, { error: 'ResetCooldown' });
     }
-    resetCooldown.mark();
-    if (store) {
-      store.reset(visitor);
-      return sendJson(reply, 200, { txHashes: [], simulated: true });
-    }
-    const txHashes = await runtime.reset();
-    return sendJson(reply, 200, { txHashes, simulated: runtime.simulated });
+    return exclusive(visitor, reply, async () => {
+      const txHashes = store ? [] : await runtime.reset();
+      if (store) store.reset(visitor);
+      resetCooldown.mark();
+      pauseCooldown.clear(); // the vault runs again, so the kill switch must work at once
+      return sendJson(reply, 200, { txHashes, simulated: runtime.simulated });
+    });
   });
 
   app.setNotFoundHandler(async (request, reply) => {

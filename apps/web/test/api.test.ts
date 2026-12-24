@@ -29,6 +29,13 @@ describe('API error handling', () => {
     expect(new ApiRequestError(429, 'RateLimitExceeded').message).toBe('Too many requests. Wait a moment and retry.');
   });
 
+  test('a transaction without a known result shows its hash, and never says "retry shortly"', () => {
+    const txHash = `0x${'22'.repeat(32)}`;
+    const { message } = new ApiRequestError(502, 'ChainTransactionFailed', { txHash });
+    expect(message).toContain(txHash);
+    expect(message).not.toMatch(/retry shortly/i);
+  });
+
   test('a non-JSON error response becomes an ApiRequestError, not a raw parse error', async () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response('<html>Bad gateway</html>', { status: 502 })) as typeof fetch;

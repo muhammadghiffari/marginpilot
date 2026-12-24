@@ -200,6 +200,8 @@ export class AgentRuntime {
   private readonly now: () => bigint;
   /** Mandate transaction installed by this process; surfaced for explorer links. */
   private lastMandateTxHash?: Hex;
+  /** A mandate that was sent and has no known result yet. Nothing else is sent until it has one. */
+  private unknownMandate?: { sent: ConfirmResult; mandate: Mandate; deadline: bigint };
 
   constructor(options: AgentRuntimeOptions = {}) {
     this.registry = options.registry ?? LOCAL_TEST_REGISTRY;
@@ -252,6 +254,8 @@ export class AgentRuntime {
       const violations = demoEnvelopeViolations(draft.mandate as Mandate, targets);
       if (violations.length > 0) throw new DemoEnvelopeViolationError(violations);
     }
+    const earlier = await this.settleUnknownMandate(draft);
+    if (earlier) return earlier;
     const prepared = await this.prepareWallet(draft);
     const signature = await account.signTypedData(prepared.typedData);
     return this.install(prepared.mandate, prepared.deadline, signature);
@@ -275,6 +279,8 @@ export class AgentRuntime {
     assertDraftConfirmable(draft);
     if (!/^0x[0-9a-fA-F]{130}$/.test(signature)) throw new InvalidOwnerSignatureError();
     if (!sameMandate(mandate, draft)) throw new MandateDraftMismatchError();
+    const earlier = await this.settleUnknownMandate(draft);
+    if (earlier) return earlier;
 
     const next = this.chain.getNextMandateId
       ? await this.chain.getNextMandateId()
@@ -378,29 +384,46 @@ export class AgentRuntime {
     return { ...draft.mandate, id: next };
   }
 
+  /**
+   * A second mandate brings a second full budget, so ask the chain about the first one before sending.
+   * Returns the first one if it was for this same draft and is now active.
+   */
+  private async settleUnknownMandate(draft: MandateDraft): Promise<ConfirmResult | undefined> {
+    const unknown = this.unknownMandate;
+    if (!unknown) return undefined;
+    const tx = await this.chain.getTx(unknown.sent.txHash).catch(() => undefined);
+    if (tx?.status !== 'mined') {
+      // After its deadline the vault refuses the signature. The extra minutes cover a slow chain clock.
+      if (this.now() <= unknown.deadline + 300n) throw new MandateTxUnknownError(unknown.sent.txHash);
+      this.unknownMandate = undefined;
+      return undefined;
+    }
+    this.unknownMandate = undefined;
+    if (!tx.success) return undefined;
+    this.lastMandateTxHash = unknown.sent.txHash;
+    return sameMandate(unknown.mandate, draft) ? unknown.sent : undefined;
+  }
+
   private async install(mandate: Mandate, deadline: bigint, signature: Hex): Promise<ConfirmResult> {
     const writer = this.chain.setMandateWithSig;
     if (!writer) throw new Error('this chain has no mandate writer');
     const result = await writer.call(this.chain, mandate, deadline, signature);
+    const sent: ConfirmResult = { txHash: result.txHash, mandateId: mandate.id, signature, simulated: this.simulated };
     if (result.status === 'mined') {
       this.lastMandateTxHash = result.txHash;
-      return { txHash: result.txHash, mandateId: mandate.id, signature, simulated: this.simulated };
+      return sent;
     }
     if (result.status === 'reverted') throw new MandateNotInstalledError('reverted');
 
     // The broadcast was accepted but the receipt timed out. Reconcile once; never resend.
-    let tx;
-    try {
-      tx = await this.chain.getTx(result.txHash);
-    } catch {
+    const tx = await this.chain.getTx(result.txHash).catch(() => undefined);
+    if (tx?.status !== 'mined') {
+      this.unknownMandate = { sent, mandate, deadline };
       throw new MandateTxUnknownError(result.txHash);
     }
-    if (tx.status === 'mined' && tx.success) {
-      this.lastMandateTxHash = result.txHash;
-      return { txHash: result.txHash, mandateId: mandate.id, signature, simulated: this.simulated };
-    }
-    if (tx.status === 'mined') throw new MandateNotInstalledError('reverted');
-    throw new MandateTxUnknownError(result.txHash);
+    if (!tx.success) throw new MandateNotInstalledError('reverted');
+    this.lastMandateTxHash = result.txHash;
+    return sent;
   }
 
   private typedData(mandate: Mandate, deadline: bigint): MandateTypedData {

@@ -14,6 +14,10 @@ export class Cooldown {
   mark(): void {
     this.last = this.now();
   }
+
+  clear(): void {
+    this.last = 0;
+  }
 }
 
 /**

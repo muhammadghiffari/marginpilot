@@ -44,6 +44,8 @@ export interface RunSessionOptions {
   maxToolCalls?: number;
   maxReplans?: number;
   maxPlanAgeBlocks?: number;
+  /** A run that nobody approves in this time ends, so it cannot hold a shared market. */
+  approvalTimeoutMs?: number;
 }
 
 function eventType(kind: string): ApiRunEventType {
@@ -142,6 +144,9 @@ export class RunSession {
   private readonly subscribers = new Set<(event: ApiRunEvent) => void>();
   private readonly explainedPlans = new Set<string>();
   private seq = 0;
+  /** Nobody approved this run in time. */
+  expired = false;
+  private readonly approvalTimer?: ReturnType<typeof setTimeout>;
 
   constructor(options: RunSessionOptions) {
     this.runId = options.runId;
@@ -171,6 +176,17 @@ export class RunSession {
       { toolCalls: [tool('finish_run')] },
     ];
     deferred.inner = new ScriptedLlm(traces);
+    this.publishState(this.state);
+    if (!options.autoExecute) {
+      this.approvalTimer = setTimeout(() => this.expire(), options.approvalTimeoutMs ?? 5 * 60_000);
+      this.approvalTimer.unref();
+    }
+  }
+
+  private expire(): void {
+    this.expired = true;
+    this.state = 'ABORTED';
+    this.auditLog.append('abort', { reason: 'nobody approved the run in time' });
     this.publishState(this.state);
   }
 
@@ -239,11 +255,12 @@ export class RunSession {
 
   /** Waiting for approval or still working. */
   get active(): boolean {
-    return this.result === undefined;
+    return this.result === undefined && !this.expired;
   }
 
   start(): Promise<RunResult> {
     if (this.done) return this.done;
+    clearTimeout(this.approvalTimer);
     this.state = 'OBSERVING';
     this.publishState(this.state);
     this.done = this.orchestrator.run().then((result) => {

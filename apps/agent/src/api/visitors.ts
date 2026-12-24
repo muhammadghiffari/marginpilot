@@ -15,8 +15,10 @@ export interface VisitorOptions {
 export interface Visitor {
   runtime: AgentRuntime;
   runs: RunStore;
-  /** A run is being started: closes the gap between the check and the new run. */
-  starting?: boolean;
+  /** Run start, reset, price change or mandate in progress. The kill switch never looks at it. */
+  busy?: boolean;
+  /** A pause in progress; a second press waits for the same transaction. */
+  pausing?: Promise<string | null>;
 }
 
 export class TooManyVisitorsError extends Error {}
