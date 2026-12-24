@@ -625,8 +625,8 @@ export class ViemChainPort implements ChainPort, MandateWriter {
   }
 
   /**
-   * Owner-admin repair of the demo market: unpause the vault and pools, reseed both positions,
-   * restamp prices and top the vault reserve up. Refuses while no owner signer is configured.
+   * Owner-admin repair of the demo market: unpause the pools, reseed both positions,
+   * restamp prices, top the vault reserve up and unpause the vault. Refuses while no owner signer is configured.
    * Sequential transactions; a failure throws and leaves the rest undone (call again to resume).
    */
   async demoResetMarket(baseline: MarketBaseline): Promise<Hex[]> {
@@ -638,9 +638,6 @@ export class ViemChainPort implements ChainPort, MandateWriter {
       hashes.push(hash);
     };
     const vault = await this.getVault();
-    if (vault.paused) {
-      await send({ address: this.config.vault, abi: MANDATE_VAULT_ABI, functionName: 'unpause', args: [], account, chain: wallet.chain });
-    }
     for (const poolId of [0, 1]) {
       const pool = (await this.publicClient.readContract({
         address: this.config.lending, abi: LENDING_SIM_ABI, functionName: 'pools', args: [poolId],
@@ -672,6 +669,10 @@ export class ViemChainPort implements ChainPort, MandateWriter {
         address: baseline.reserve.token, abi: MOCK_ERC20_ABI, functionName: 'mint',
         args: [this.config.vault, baseline.reserve.amount - balance], account, chain: wallet.chain,
       });
+    }
+    // Last: a paused vault stays closed until the whole market is repaired.
+    if (vault.paused) {
+      await send({ address: this.config.vault, abi: MANDATE_VAULT_ABI, functionName: 'unpause', args: [], account, chain: wallet.chain });
     }
     return hashes;
   }

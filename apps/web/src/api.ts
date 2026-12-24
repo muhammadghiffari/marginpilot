@@ -143,6 +143,8 @@ export class ApiRequestError extends Error {
             ? signatureMismatchMessage(details)
             : code === 'Busy'
               ? 'Another step on this market is still in progress. Try again when it is done.'
+            : code === 'RunAlreadyActive'
+              ? 'A run is still active. Try again when it has ended.'
             : code === 'WalletPreparationRequired' || code === 'MandateIdChanged'
               ? 'The mandate changed while you were signing. Draft and sign again.'
               : code === 'ChainTransactionFailed'

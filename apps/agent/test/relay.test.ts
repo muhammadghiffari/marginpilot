@@ -21,3 +21,22 @@ test('without an owner key the executor sends the mandate that the owner signed'
   expect(send.mock.calls[0][0]).toMatchObject({ functionName: 'setMandateWithSig', args: [{ id: 1n }, 99n, '0x12'], account: { address: EXECUTOR } });
   await expect(port.demoSetPrice(address(6), 1n)).rejects.toThrow(/owner/i); // everything else still needs the owner
 });
+
+test('a market reset opens a paused vault last, so nothing can be spent while the market is half repaired', async () => {
+  const port = new ViemChainPort({
+    chainId: 31337, rpcUrl: 'http://127.0.0.1:9', vault: address(1), oracle: address(2), lending: address(3), swap: address(4),
+    owner: EXECUTOR, executor: EXECUTOR, tokens: [], tokenDecimals: {}, reserveToken: address(6),
+    executorSigner: { kind: 'privateKey', value: EXECUTOR_KEY }, ownerSigner: { kind: 'privateKey', value: EXECUTOR_KEY },
+  });
+  const send = vi.spyOn(port.ownerWallet, 'writeContract').mockResolvedValue(HASH);
+  vi.spyOn(port.publicClient, 'waitForTransactionReceipt').mockResolvedValue({ status: 'success', blockNumber: 1n, gasUsed: 1n });
+  vi.spyOn(port, 'getVault').mockResolvedValue({ paused: true });
+  vi.spyOn(port.publicClient, 'readContract').mockImplementation(async ({ functionName }) => (
+    functionName === 'pools' ? [0, 0, 0, 0, 0, true] : functionName === 'broken' ? true : 0n));
+  await port.demoResetMarket({
+    positions: [{ poolId: 0, collateral: 1n, debt: 1n }], prices: [{ token: address(7), priceUsd8: 1n }], reserve: { token: address(6), amount: 5n },
+  });
+  expect(send.mock.calls.map(([call]) => call.functionName)).toEqual([
+    'setPoolPaused', 'setPoolPaused', 'setBroken', 'seedPosition', 'setPrice', 'mint', 'unpause',
+  ]);
+});

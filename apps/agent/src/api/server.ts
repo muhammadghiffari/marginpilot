@@ -136,6 +136,7 @@ export interface BuildServerOptions {
   rateLimitCapacity?: number;
   rateLimitRefillPerSecond?: number;
   runLimitCapacity?: number;
+  /** Default: a full capacity comes back in one hour. */
   runLimitRefillPerSecond?: number;
   /** Extra Origin values allowed to POST (same-host is always allowed). */
   allowedOrigins?: string[];
@@ -166,17 +167,31 @@ function sendJson(reply: FastifyReply, status: number, value: unknown): FastifyR
 }
 
 /** One owner job at a time: they share a wallet, and a reset writes over what a run or a price change did. */
-async function exclusive(visitor: Visitor, reply: FastifyReply, work: () => Promise<() => FastifyReply>): Promise<FastifyReply> {
-  if (visitor.busy) return sendJson(reply, 409, { error: 'Busy' });
-  visitor.busy = true;
-  let answer: () => FastifyReply;
-  try {
-    answer = await work();
-  } finally {
-    visitor.busy = false;
-  }
+async function exclusive(
+  visitor: Visitor, reply: FastifyReply, pause: (visitor: Visitor) => Promise<string>, work: () => Promise<() => FastifyReply>,
+): Promise<FastifyReply> {
+  if (visitor.job) return sendJson(reply, 409, { error: 'Busy' });
+  visitor.pauseAfterJob = visitor.pausing !== undefined;
+  const working = work();
+  visitor.job = (async () => {
+    try {
+      await working.catch(() => undefined);
+      if (!visitor.pauseAfterJob) return null;
+      await visitor.pausing?.catch(() => undefined);
+      return await pause(visitor);
+    } finally {
+      visitor.job = undefined;
+    }
+  })();
+  await visitor.job;
+  const answer = await working;
   // Outside the lock: awaiting a reply waits for the client, and a client can leave.
   return answer();
+}
+
+function runActive(reply: FastifyReply, runs: RunStore): FastifyReply {
+  const latest = runs.latest();
+  return sendJson(reply, 409, { error: 'RunAlreadyActive', ...(latest ? { runId: latest.runId } : {}) });
 }
 
 function tooMany(reply: FastifyReply, error: string, retryAfterSeconds: number): FastifyReply {
@@ -280,6 +295,12 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   const runCooldown = new Cooldown(options.runCooldownMs ?? 0);
   const pauseCooldown = new Cooldown(options.pauseCooldownMs ?? 0);
   const resetCooldown = new Cooldown(options.resetCooldownMs ?? 0);
+  // Pausing a paused vault does no harm, so this never asks first.
+  const pauseVault = async (visitor: Visitor): Promise<string> => {
+    const txHash = await visitor.runtime.pause(); // resolves only after the transaction worked
+    pauseCooldown.mark();
+    return txHash;
+  };
   const sseTotalMax = options.sseMaxConnections ?? (store ? 500 : 100);
   const sseOwnMax = options.sseMaxPerIp ?? 5;
   const ssePerIpMax = sseOwnMax * factor;
@@ -382,20 +403,22 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
 
   app.post('/api/mandate/confirm', async (request, reply) => {
     const visitor = visitorOf(request, reply);
-    const { runtime } = visitor;
+    const { runtime, runs } = visitor;
     const body = ConfirmBody.parse(request.body);
     if (body.ownerMode === 'wallet') {
       const { draft, signature, mandate, deadline } = body;
       if (!signature || !mandate || deadline === undefined) {
         return sendJson(reply, 400, { error: 'WalletPreparationRequired' });
       }
-      return exclusive(visitor, reply, async () => {
+      if (runs.all().some((run) => run.active)) return runActive(reply, runs);
+      return exclusive(visitor, reply, pauseVault, async () => {
         const confirmed = await runtime.confirmWithSignature(draft, signature as `0x${string}`, mandate, deadline);
         return () => sendJson(reply, 200, confirmed);
       });
     }
     if (!options.demoMode) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
-    return exclusive(visitor, reply, async () => {
+    if (runs.all().some((run) => run.active)) return runActive(reply, runs);
+    return exclusive(visitor, reply, pauseVault, async () => {
       const confirmed = await runtime.confirm(body.draft);
       return () => sendJson(reply, 200, confirmed);
     });
@@ -405,11 +428,8 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     const visitor = visitorOf(request, reply);
     const { runtime, runs } = visitor;
     const body = RunBody.parse(request.body);
-    if (runs.all().some((run) => run.active)) {
-      const latest = runs.latest();
-      return sendJson(reply, 409, { error: 'RunAlreadyActive', ...(latest ? { runId: latest.runId } : {}) });
-    }
-    return exclusive(visitor, reply, async () => {
+    if (runs.all().some((run) => run.active)) return runActive(reply, runs);
+    return exclusive(visitor, reply, pauseVault, async () => {
       const waitMs = runCooldown.remainingMs();
       if (waitMs > 0) return () => tooMany(reply, 'RunCooldown', Math.ceil(waitMs / 1_000));
       if (!ownLimitsOf(visitor).runs.take('') || !runLimiter.take(ipOf(request))) {
@@ -493,7 +513,8 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     const visitor = visitorOf(request, reply);
     const { runtime } = visitor;
     const waitMs = pauseCooldown.remainingMs();
-    if (waitMs > 0) {
+    if (visitor.job) visitor.pauseAfterJob = true;
+    else if (waitMs > 0) {
       reply.header('Retry-After', String(Math.ceil(waitMs / 1_000)));
       return sendJson(reply, 429, { error: 'PauseCooldown' });
     }
@@ -503,12 +524,10 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
         runtime.isPaused().catch(() => false),
         new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), 3_000).unref(); }),
       ]);
-      if (paused) return null;
-      const txHash = await runtime.pause(); // resolves only after the transaction worked
-      pauseCooldown.mark();
-      return txHash;
+      return paused ? null : pauseVault(visitor);
     })().finally(() => { visitor.pausing = undefined; });
-    const txHash = await visitor.pausing;
+    // "Already paused" is only true when no job can open the vault again.
+    const txHash = (await visitor.pausing) ?? (await visitor.job) ?? null;
     if (txHash === null) return sendJson(reply, 409, { error: 'AlreadyPaused' });
     return sendJson(reply, 200, { txHash, paused: true });
   });
@@ -569,7 +588,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     const { runtime } = visitor;
     if (!options.demoMode) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
     const body = ShockBody.parse(request.body);
-    return exclusive(visitor, reply, async () => {
+    return exclusive(visitor, reply, pauseVault, async () => {
       const txHash = await runtime.shock(body.token, body.priceUsd8, body.updatedAt);
       return () => sendJson(reply, 200, { txHash, simulated: runtime.simulated });
     });
@@ -580,7 +599,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     const { runtime } = visitor;
     if (!options.demoMode) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
     const body = InjectBody.parse(request.body);
-    return exclusive(visitor, reply, async () => {
+    return exclusive(visitor, reply, pauseVault, async () => {
       const result = await runtime.inject(body.kind, body.value);
       return () => sendJson(reply, 200, { ...(result as Record<string, unknown>), simulated: runtime.simulated });
     });
@@ -597,17 +616,20 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     const { runtime, runs } = visitor;
     if (!options.demoMode || !runtime.allowDemoControls) return sendJson(reply, 404, { error: 'DemoModeDisabled' });
     if (!store && !runtime.canReset) return sendJson(reply, 501, { error: 'ResetNotSupported' });
-    if (runs.all().some((run) => run.active)) return sendJson(reply, 409, { error: 'RunAlreadyActive' });
+    if (runs.all().some((run) => run.active)) return runActive(reply, runs);
     const waitMs = resetCooldown.remainingMs();
     if (waitMs > 0) {
       reply.header('Retry-After', String(Math.ceil(waitMs / 1_000)));
       return sendJson(reply, 429, { error: 'ResetCooldown' });
     }
-    return exclusive(visitor, reply, async () => {
-      const txHashes = store ? [] : await runtime.reset();
-      if (store) store.reset(visitor);
+    return exclusive(visitor, reply, pauseVault, async () => {
+      // The vault may run again, also after a failure, so the kill switch must work at once.
+      const txHashes = store ? [] : await runtime.reset().finally(() => pauseCooldown.clear());
+      if (store) {
+        store.reset(visitor);
+        pauseCooldown.clear();
+      }
       resetCooldown.mark();
-      pauseCooldown.clear(); // the vault runs again, so the kill switch must work at once
       return () => sendJson(reply, 200, { txHashes, simulated: runtime.simulated });
     });
   });

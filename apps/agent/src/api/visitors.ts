@@ -15,8 +15,13 @@ export interface VisitorOptions {
 export interface Visitor {
   runtime: AgentRuntime;
   runs: RunStore;
-  /** Run start, reset, price change or mandate in progress. The kill switch never looks at it. */
-  busy?: boolean;
+  /**
+   * Run start, reset, price change or mandate in progress. It never holds back the kill switch.
+   * Ends with the pause sent after the job, or null when nobody pressed.
+   */
+  job?: Promise<string | null>;
+  /** The kill switch was pressed during the job: a reset opens the vault, so pause again after it. */
+  pauseAfterJob?: boolean;
   /** A pause in progress; a second press waits for the same transaction. */
   pausing?: Promise<string | null>;
 }

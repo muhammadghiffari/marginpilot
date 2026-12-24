@@ -133,7 +133,6 @@ async function main() {
     rateLimitCapacity: config.rateLimitCapacity,
     rateLimitRefillPerSecond: config.rateLimitRefillPerSecond,
     runLimitCapacity: config.runLimitCapacity,
-    runLimitRefillPerSecond: config.runLimitRefillPerSecond,
     trustProxy: config.trustProxy,
     allowedOrigins: config.allowedOrigins,
     runCooldownMs: config.runCooldownMs,

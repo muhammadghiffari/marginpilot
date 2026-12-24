@@ -3,6 +3,7 @@ import { MockChainPort, type SubmitResult, type TxStatus } from '@marginpilot/co
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { buildServer, type BuildServerOptions } from '../src/api/server.js';
+import { loadConfig } from '../src/config.js';
 import { DemoRuntime } from '../src/demo/runtime.js';
 
 /** Anvil's public test key. */
@@ -50,6 +51,8 @@ describe('a mandate transaction with unknown status', () => {
     expect(send).toHaveBeenCalledTimes(1);
 
     getTx.mockResolvedValue({ status: 'mined', success: true, blockNumber: 1n, gasUsed: 1n, effectiveGasPrice: 1n });
+    const vault = await runtime.chain.getVault();
+    vi.spyOn(runtime.chain, 'getVault').mockResolvedValue({ ...vault, activeMandateId: vault.activeMandateId + 1n });
     const settled = await confirm(same);
     expect(settled.statusCode).toBe(200);
     expect(settled.json()).toMatchObject({ txHash: HASH });
@@ -109,6 +112,141 @@ describe('the kill switch', () => {
     slow.open(HASH);
     expect(await Promise.all(presses)).toEqual([200, 200]);
     expect(pause).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the kill switch wins against a reset', () => {
+  /** A reset that takes time and really opens the vault, like the one on the chain. */
+  function slowReset(end: 'works' | 'fails' = 'works') {
+    const [unpause, finish] = [gate<void>(), gate<void>()];
+    const vault = (runtime.chain as unknown as { vault: { paused: boolean } }).vault;
+    Object.assign(runtime.chain, { demoResetMarket: async () => {
+      await unpause.promise;
+      vault.paused = false;
+      await finish.promise;
+      if (end === 'fails') throw new Error('down');
+      return [HASH];
+    } });
+    return { vault, unpause, finish };
+  }
+  const status = async (answer: ReturnType<typeof post>) => (await answer).statusCode;
+
+  test.each(['works', 'fails'] as const)('pressed while the vault is still paused, and the reset %s', async (end) => {
+    await make({ pauseCooldownMs: 60_000 });
+    const { vault, unpause, finish } = slowReset(end);
+    vault.paused = true;
+    const reset = status(post('/api/demo/reset'));
+    await tick();
+    const press = post('/api/vault/pause').then((answer) => answer);
+    await tick();
+    unpause.open();
+    await tick();
+    finish.open();
+    const answer = await press;
+    expect([answer.statusCode, answer.json()]).toEqual([200, { txHash: expect.stringMatching(/^0x/), paused: true }]);
+    expect(await reset).toBe(end === 'works' ? 200 : 500);
+    expect(vault.paused).toBe(true);
+  });
+
+  test('pressed before the reset opens a vault that was not paused, also inside the cooldown', async () => {
+    await make({ pauseCooldownMs: 60_000 });
+    expect(await status(post('/api/vault/pause'))).toBe(200); // starts the cooldown
+    const { vault, unpause, finish } = slowReset();
+    vault.paused = false;
+    const reset = status(post('/api/demo/reset'));
+    await tick();
+    expect(await status(post('/api/vault/pause'))).toBe(200);
+    unpause.open();
+    await tick();
+    expect(vault.paused).toBe(false);
+    finish.open();
+    expect(await reset).toBe(200);
+    expect(vault.paused).toBe(true);
+  });
+
+  test('a press that is still on its way when the reset starts counts too', async () => {
+    await make();
+    const { vault, unpause, finish } = slowReset();
+    const slow = gate<typeof HASH>();
+    const pause = runtime.chain.pause.bind(runtime.chain);
+    vi.spyOn(runtime.chain, 'pause').mockImplementationOnce(async () => { await pause(); return slow.promise; });
+    const press = status(post('/api/vault/pause'));
+    await tick();
+    const reset = status(post('/api/demo/reset'));
+    await tick();
+    slow.open(HASH);
+    expect(await press).toBe(200);
+    unpause.open();
+    finish.open();
+    expect(await reset).toBe(200);
+    expect(vault.paused).toBe(true);
+  });
+
+  test('a pause that fails after the reset is told to everybody, and can be pressed again at once', async () => {
+    await make({ pauseCooldownMs: 60_000 });
+    const { vault, unpause, finish } = slowReset();
+    vault.paused = true;
+    const reset = status(post('/api/demo/reset'));
+    await tick();
+    const press = status(post('/api/vault/pause'));
+    await tick();
+    vi.spyOn(runtime.chain, 'pause').mockRejectedValueOnce(new Error('down'));
+    unpause.open();
+    finish.open();
+    expect(await Promise.all([press, reset])).toEqual([500, 500]);
+    expect(await status(post('/api/vault/pause'))).toBe(200);
+    expect(vault.paused).toBe(true);
+  });
+
+  test('a reset after a finished pause still opens the vault, and a second press then finds it paused', async () => {
+    await make();
+    const { vault, unpause, finish } = slowReset();
+    expect(await status(post('/api/vault/pause'))).toBe(200);
+    expect((await post('/api/vault/pause')).json()).toEqual({ error: 'AlreadyPaused' });
+    unpause.open();
+    finish.open();
+    expect(await status(post('/api/demo/reset'))).toBe(200);
+    expect(vault.paused).toBe(false);
+  });
+});
+
+describe('a mandate during a run', () => {
+  test('is refused in both modes, also while the run waits for approval', async () => {
+    await make();
+    const ready = await draft();
+    const prepared = (await post('/api/mandate/prepare', { draft: ready })).json<Record<string, unknown>>();
+    const { runId } = (await post('/api/run', { autoExecute: false })).json<{ runId: string }>();
+    const wallet = { draft: ready, ownerMode: 'wallet', signature: `0x${'11'.repeat(65)}`, mandate: prepared.mandate, deadline: prepared.deadline };
+    for (const answer of [await confirm(ready), await post('/api/mandate/confirm', wallet)]) {
+      expect([answer.statusCode, answer.json()]).toEqual([409, { error: 'RunAlreadyActive', runId }]);
+    }
+  });
+});
+
+describe('the run limit', () => {
+  test('DEMO_MAX_RUNS_PER_HOUR gives that many runs back in one hour', async () => {
+    const { runLimitCapacity } = loadConfig({ DEMO_MAX_RUNS_PER_HOUR: '12' });
+    expect(runLimitCapacity).toBe(12);
+    await make({ runLimitCapacity });
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const run = async () => {
+      for (;;) {
+        const answer = await post('/api/run', { autoExecute: true });
+        if (answer.statusCode !== 409) return answer;
+        await tick();
+      }
+    };
+    try {
+      for (let count = 0; count < 12; count += 1) expect((await run()).statusCode).toBe(202);
+      const refused = await run();
+      expect([refused.statusCode, refused.headers['retry-after']]).toEqual([429, '300']);
+      now += 301_000;
+      expect((await run()).statusCode).toBe(202);
+      expect((await run()).statusCode).toBe(429);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
 

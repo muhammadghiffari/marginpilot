@@ -48,7 +48,6 @@ export interface AgentConfig {
   rateLimitCapacity: number;
   rateLimitRefillPerSecond: number;
   runLimitCapacity: number;
-  runLimitRefillPerSecond: number;
   trustProxy: boolean;
   allowedOrigins: string[];
   runCooldownMs: number;
@@ -227,7 +226,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     rateLimitCapacity: positiveInt(env.RATE_LIMIT_CAPACITY, 120),
     rateLimitRefillPerSecond: positiveNumber(env.RATE_LIMIT_REFILL_PER_SECOND, 2),
     runLimitCapacity: positiveInt(env.DEMO_MAX_RUNS_PER_HOUR, 20),
-    runLimitRefillPerSecond: positiveInt(env.DEMO_MAX_RUNS_PER_HOUR, 20) / 3_600,
     trustProxy: env.TRUST_PROXY === 'true',
     allowedOrigins: (env.ALLOWED_ORIGINS ?? '').split(',').map((value) => value.trim()).filter((value) => value !== ''),
     runCooldownMs: nonNegativeInt(env.DEMO_RUN_COOLDOWN_MS, 30_000),

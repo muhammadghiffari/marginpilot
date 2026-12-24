@@ -191,12 +191,6 @@ describe('public-demo config', () => {
     expect(loadConfig({ ...chain, CHAIN_ID: '17000' }).allowDemoControls).toBe(false);
   });
 
-  test('DEMO_MAX_RUNS_PER_HOUR gives that many runs back in one hour', () => {
-    const config = loadConfig({ ...chain, DEMO_MAX_RUNS_PER_HOUR: '12' });
-    expect(config.runLimitCapacity).toBe(12);
-    expect(config.runLimitRefillPerSecond * 3_600).toBeCloseTo(12);
-  });
-
   test('public-demo guards default to safe values and parse overrides', () => {
     const defaults = loadConfig({ ...chain, ALLOW_DEMO_CONTROLS: 'true' });
     expect(defaults.trustProxy).toBe(false);
