@@ -1,0 +1,100 @@
+Command: bash scripts/verify-all.sh, in a fresh clone at commit e116919 (Windows 11, Node 22, no Foundry)
+
+
+== secrets ==
+check-secrets: clean
+
+== script syntax ==
+
+== opencode.json valid ==
+
+== worked example (reference numbers) ==
+
+== contracts ==
+skipped (forge missing)
+
+== typescript ==
+Scope: 4 of 5 workspace projects
+packages/core typecheck$ tsc -p tsconfig.json
+packages/core typecheck: Done
+apps/agent typecheck$ tsc -p tsconfig.json
+apps/web typecheck$ tsc -p tsconfig.json
+eval typecheck$ tsc -p tsconfig.json
+eval typecheck: Done
+apps/web typecheck: Done
+apps/agent typecheck: Done
+Scope: 4 of 5 workspace projects
+packages/core test$ vitest run --config ../../vitest.config.ts
+packages/core test:  RUN  v3.2.4 <clone>/packages/core
+packages/core test:  ✓ test/workspace.test.ts (1 test) 3345ms
+packages/core test:    ✓ core entry point can be loaded by workspace consumers  3342ms
+packages/core test:  ✓ test/math.test.ts (8 tests) 14ms
+packages/core test:  ✓ test/state-machines.test.ts (10 tests) 18ms
+packages/core test:  ✓ test/schemas.test.ts (9 tests) 40ms
+packages/core test:  ✓ test/audit-redact.test.ts (9 tests) 43ms
+packages/core test:  ✓ test/ledger.test.ts (5 tests) 38ms
+packages/core test:  ✓ test/policy.test.ts (26 tests) 31ms
+packages/core test:  ✓ test/mock-chain.test.ts (13 tests) 96ms
+packages/core test:  ✓ test/optimizer.test.ts (11 tests) 125ms
+packages/core test:  Test Files  9 passed (9)
+packages/core test:       Tests  92 passed (92)
+packages/core test:    Start at  08:51:19
+packages/core test:    Duration  5.65s (transform 1.12s, setup 0ms, collect 28.96s, tests 3.75s, environment 8ms, prepare 6.22s)
+packages/core test: Done
+apps/agent test$ vitest run --passWithNoTests --config ../../vitest.config.ts
+apps/web test$ vitest run --passWithNoTests --config ../../vitest.config.ts
+eval test$ vitest run --config ../vitest.config.ts --root . --passWithNoTests
+apps/web test:  RUN  v3.2.4 <clone>/apps/web
+apps/agent test:  RUN  v3.2.4 <clone>/apps/agent
+eval test:  RUN  v3.2.4 <clone>/eval
+apps/web test:  ✓ test/format.test.ts (2 tests) 16ms
+apps/agent test:  ✓ test/config.test.ts (18 tests) 215ms
+eval test:  ✓ test/part1.test.ts (2 tests) 112ms
+eval test:  ✓ test/report.test.ts (2 tests) 168ms
+apps/agent test:  ✓ test/llm.test.ts (9 tests) 69ms
+apps/web test:  ✓ test/api.test.ts (6 tests) 114ms
+eval test:  ✓ test/cli.test.ts (2 tests) 57ms
+apps/web test:  ✓ test/view.test.tsx (6 tests) 155ms
+apps/web test:  Test Files  3 passed (3)
+apps/web test:       Tests  14 passed (14)
+apps/web test:    Start at  08:51:27
+apps/web test:    Duration  12.23s (transform 1.62s, setup 0ms, collect 14.07s, tests 285ms, environment 5ms, prepare 4.28s)
+apps/agent test:  ✓ test/mandate.test.ts (8 tests) 468ms
+eval test:  ✓ test/part2.test.ts (2 tests) 359ms
+eval test:  Test Files  4 passed (4)
+eval test:       Tests  8 passed (8)
+eval test:    Start at  08:51:27
+eval test:    Duration  12.45s (transform 2.72s, setup 0ms, collect 29.33s, tests 696ms, environment 3ms, prepare 6.79s)
+apps/agent test:  ✓ test/openai-compat.test.ts (10 tests) 848ms
+apps/agent test:    ✓ OpenAICompatLlm (local mock HTTP server only) > maps tool calls, forces temperature 0 and records model/usage  394ms
+apps/agent test:  ✓ test/runtime.test.ts (11 tests) 561ms
+apps/agent test:  ✓ test/live-run.test.ts (11 tests) 273ms
+apps/web test: Done
+eval test: Done
+apps/agent test:  ✓ test/orchestrator.test.ts (14 tests) 1942ms
+apps/agent test:    ✓ B-09 scenarios on MockChainPort (SIMULATED) > a mandate that does not match the active mandate on chain fails closed  931ms
+apps/agent test:    ✓ B-09 scenarios on MockChainPort (SIMULATED) > a stale post-action read is retried, never recorded as a $0 spend  660ms
+apps/agent test:  ✓ test/evidence.test.ts (4 tests) 30ms
+apps/agent test:  ✓ test/guards.test.ts (14 tests) 28ms
+apps/agent test:  ✓ test/baseline.test.ts (2 tests) 12ms
+apps/agent test:  ✓ test/viem-port.test.ts (7 tests) 72ms
+apps/agent test:  ✓ test/attacks.test.ts (9 tests) 494ms
+apps/agent test:  ✓ test/api-hardening.test.ts (11 tests) 755ms
+apps/agent test:  ✓ test/api.test.ts (10 tests) 1328ms
+apps/agent test:    ✓ API contract (SIMULATED demo runtime) > compile validates text and returns a confirmable JSON draft  382ms
+apps/agent test:  ✓ test/visitors.test.ts (15 tests) 1498ms
+apps/agent test:    ✓ public simulation: each visitor has their own demo > two visitors at once do not mix  372ms
+apps/agent test:    ✓ many people behind one address > each visitor has their own number of live streams, with a higher limit for the address  341ms
+apps/agent test:  ✓ test/run-session.test.ts (1 test) 47ms
+apps/agent test:  ✓ test/eip712-pin.test.ts (1 test) 16ms
+apps/agent test:  ✓ test/viem-port-block-cache.test.ts (1 test) 2189ms
+apps/agent test:    ✓ ViemChainPort snapshots > ask the node for the head block on every attempt (no cached block number)  2187ms
+apps/agent test:  Test Files  18 passed (18)
+apps/agent test:       Tests  156 passed (156)
+apps/agent test:    Start at  08:51:27
+apps/agent test:    Duration  20.28s (transform 4.44s, setup 0ms, collect 106.12s, tests 10.84s, environment 15ms, prepare 22.77s)
+apps/agent test: Done
+
+== docs link check (relative .md links) ==
+
+VERIFY-ALL: GREEN (contract tests SKIPPED: forge missing)
