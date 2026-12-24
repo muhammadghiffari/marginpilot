@@ -21,8 +21,8 @@ export interface OwnerText {
   only: Set<ActionType>;
   never: Set<ActionType>;
   nothingElse: boolean;
-  /** A lock on assets without a name, such as "my long-term coins". */
-  unnamedLock: boolean;
+  /** Clauses that lock assets without a name, such as "keep my long-term coins". */
+  unnamedLocks: string[];
   /** Clauses without a known form. They have no effect. */
   notIncluded: string[];
   /** Number of clauses that set something. */
@@ -209,7 +209,7 @@ function readClause(raw: string): Effect | null {
 
   words = firstMatch(LOCK, clause);
   if (words !== undefined) { const coins = detectTokens(words); return (out) => { for (const coin of coins) out.locks.add(coin); }; }
-  if (LOCK_UNNAMED.test(clause)) return (out) => { out.unnamedLock = true; };
+  if (LOCK_UNNAMED.test(clause)) return (out) => { out.unnamedLocks.push(clause); };
 
   const reserve = parseUsdToUsd8(firstMatch(RESERVE, clause));
   if (reserve !== null) return (out) => { out.reserves.push(reserve); };
@@ -275,7 +275,7 @@ function readSentence(sentence: string): { text: string; effect: Effect | null }
 const emptyText = (): OwnerText => ({
   totals: [], perAction: [], reserves: [], slippageBps: [], durationsSec: [], untilTomorrowNoon: false,
   locks: new Set(), allowed: new Set(), refused: new Set(), only: new Set(), never: new Set(), nothingElse: false,
-  unnamedLock: false, notIncluded: [], settings: 0,
+  unnamedLocks: [], notIncluded: [], settings: 0,
 });
 
 function setsTotal(effect: Effect | null): boolean {

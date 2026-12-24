@@ -20,45 +20,42 @@ const DEFAULT_SLIPPAGE_BPS = 100;
 const DEFAULT_PRICE_AGE_SEC = 600;
 const DEFAULT_PRICE_DEVIATION_BPS = 300;
 
-const BUDGET_QUESTION =
-  'What is the maximum total amount (USD) you want the agent to spend? A hard cap is required.';
-const ONE_BUDGET_QUESTION = 'The text gives more than one total budget. Which single total cap should apply?';
-const BUDGET_MISMATCH_QUESTION =
-  'The model budget does not match the amount in your text. What single total cap should apply?';
-const LOCK_QUESTION =
-  'Which asset do you want locked and left untouched (for example mWETH or mWSTETH)? Answer with names, or "none":';
-const ACTIONS_QUESTION = 'Which actions are allowed on your loans? Answer repay, supply or both:';
-const PER_MISMATCH_QUESTION =
-  'The text and the draft disagree on the per-action limit. What single per-action cap should apply?';
-const PER_TOO_LARGE_QUESTION = 'The per-action cap is larger than the total budget. What per-action cap should apply?';
-const PER_QUESTIONS = [PER_MISMATCH_QUESTION, PER_TOO_LARGE_QUESTION];
-const EXPIRY_QUESTION = 'The expiry in the draft is invalid or in the past. What expiry should apply?';
-const BORROW_QUESTION = 'May the agent borrow? Answer yes or no:';
-const SWAP_QUESTION = 'May the agent swap one token for another? Answer yes or no:';
-const BUDGET_QUESTIONS = [BUDGET_QUESTION, ONE_BUDGET_QUESTION, BUDGET_MISMATCH_QUESTION];
-const QUESTIONS = [
-  ...BUDGET_QUESTIONS, ...PER_QUESTIONS, LOCK_QUESTION, ACTIONS_QUESTION, BORROW_QUESTION, SWAP_QUESTION, EXPIRY_QUESTION,
-];
+/** Every question is a head, the words of the text that raise it, and a tail. */
+const QUESTIONS = {
+  budget: ['What is the maximum total amount (USD) you want the agent to spend?', ' A hard cap is required.'],
+  oneBudget: ['The text gives more than one total budget', '. Which single total cap should apply?'],
+  budgetMismatch: ['The model budget does not match the amount in your text', '. What single total cap should apply?'],
+  perMismatch: ['The text and the draft disagree on the per-action limit', '. What single per-action cap should apply?'],
+  perTooLarge: ['The per-action cap is larger than the total budget', '. What per-action cap should apply?'],
+  expiry: ['The expiry in the draft is invalid or in the past.', ' What expiry should apply?'],
+  lock: ['Which asset do you want locked and left untouched', '? Answer with names (for example mWETH or mWSTETH), or "none":'],
+  actions: ['Which actions are allowed on your loans?', ' Answer repay, supply or both:'],
+  borrow: ['May the agent borrow?', ' Answer yes or no:'],
+  swap: ['May the agent swap one token for another?', ' Answer yes or no:'],
+  notIncluded: ['This is not included: ', '. Continue without it? Answer yes, or write it in another way:'],
+} as const;
 
-const notIncludedQuestion = (clause: string): string =>
-  `This is not included: "${clause}". Continue without it? Answer yes, or write it in another way:`;
-const NOT_INCLUDED_LINE = /^This is not included: ".*"\. Continue without it\? Answer yes, or write it in another way:/;
+function question(kind: keyof typeof QUESTIONS, raisedBy = ''): string {
+  const [head, tail] = QUESTIONS[kind];
+  return `${head}${raisedBy}${tail}`;
+}
 
 /** The page sends an answer back as "<question> <answer>" on its own line. The last answer counts. */
-function answerTo(text: string, ...questions: string[]): string | undefined {
-  return text
-    .split('\n')
-    .flatMap((line) => questions.filter((question) => line.startsWith(question)).map((question) => line.slice(question.length).trim()))
-    .at(-1);
+function answerTo(text: string, asked: string): string | undefined {
+  return text.split('\n').filter((line) => line.startsWith(asked)).at(-1)?.slice(asked.length).trim();
 }
 
 /** Our own questions name tokens and actions, so they must not be read as the owner's words. */
 function withoutAnswers(text: string): string {
-  return text
-    .split('\n')
-    .filter((line) => !NOT_INCLUDED_LINE.test(line) && !QUESTIONS.some((question) => line.startsWith(question)))
-    .join('\n');
+  const ours = (line: string): boolean => Object.values(QUESTIONS).some(
+    ([head, tail]) => line.startsWith(head) && line.indexOf(tail, head.length) >= 0,
+  );
+  return text.split('\n').filter((line) => !ours(line)).join('\n');
 }
+
+const quoted = (clauses: string[]): string => clauses.map((clause) => `"${clause}"`).join(', ');
+const YES = /^yes[.!]?$/i;
+const NO = /^no(?:, never)?[.!]?$/i;
 
 const MoneyValueSchema = z.union([z.string(), z.number().finite().nonnegative()]).nullable().optional();
 
@@ -124,18 +121,13 @@ function readAnswer(answer: string, prefix: string): OwnerText | undefined {
     .find((read) => read.settings === 1 && read.notIncluded.length === 0 && (read.totals.length === 0 || read.durationsSec.length === 0));
 }
 
-/** An answer to our budget question replaces the budgets in the text. */
-function budgetAnswer(text: string): bigint[] {
-  return readAnswer(answerTo(text, ...BUDGET_QUESTIONS) ?? '', 'budget ')?.totals ?? [];
-}
-
 /** The text without our questions, plus clauses that the owner wrote again; `open` still needs an answer. */
 function ownerText(text: string): { read: OwnerText; open: string[] } {
   const plain = withoutAnswers(text);
   const inOtherWords: string[] = [];
   const open = readOwnerText(plain).notIncluded.filter((clause) => {
-    const answer = answerTo(text, notIncludedQuestion(clause)) ?? '';
-    if (/^yes\W*$/i.test(answer)) return false;
+    const answer = answerTo(text, question('notIncluded', quoted([clause]))) ?? '';
+    if (YES.test(answer)) return false;
     const again = readOwnerText(answer);
     if (again.settings === 0 || again.notIncluded.length > 0) return true;
     inOtherWords.push(answer);
@@ -146,8 +138,7 @@ function ownerText(text: string): { read: OwnerText; open: string[] } {
 
 /** Amounts explicitly tied to a total cap, never per-action, reserve or other amounts. */
 export function extractTotalBudgetCandidates(text: string): bigint[] {
-  const answered = budgetAnswer(text);
-  return answered.length > 0 ? answered : uniqueSorted(ownerText(text).read.totals);
+  return uniqueSorted(ownerText(text).read.totals);
 }
 
 function tomorrowNoonUtc(nowSec: number): number {
@@ -155,29 +146,15 @@ function tomorrowNoonUtc(nowSec: number): number {
   return Date.UTC(tomorrow.getUTCFullYear(), tomorrow.getUTCMonth(), tomorrow.getUTCDate(), 12, 0, 0) / 1_000;
 }
 
-/** The stricter of text and model wins. Unclear words, or a model that disagrees, give a question. */
-function decidePermission(
-  text: string,
-  read: OwnerText,
-  verb: 'borrow' | 'swap',
-  question: string,
-  model: boolean | null | undefined,
-): { allowed: boolean; ask: boolean } {
-  const answer = answerTo(text, question);
-  if (answer !== undefined && /^yes\W*$/i.test(answer)) return { allowed: true, ask: false };
-  if (answer !== undefined && /^no\b/i.test(answer)) return { allowed: false, ask: false };
-  const permission = permissionIn(read, verb);
-  const allowed = permission === 'yes' && model !== false;
-  return { allowed, ask: permission === 'unclear' || (typeof model === 'boolean' && model !== (permission === 'yes')) };
-}
-
-/** What the text leaves of the two normal actions. */
-function actionsIn(read: OwnerText): { actions: ActionType[]; ask: boolean } {
+/** What the text leaves of the two normal actions, and why that is not clear. */
+function actionsIn(read: OwnerText): { left: ActionType[]; raisedBy: string } {
   const left = (['REPAY', 'SUPPLY_COLLATERAL'] as const).filter(
     (action) => (read.only.size === 0 || read.only.has(action)) && !read.never.has(action),
   );
-  const ask = left.length === 0 || read.only.size > 1 || (read.nothingElse && read.only.size === 0);
-  return { actions: left.length === 0 ? ['REPAY'] : left, ask };
+  const raisedBy = left.length === 0 ? ' The text rules out both.'
+    : read.only.size > 1 ? ' The text says "only" about both.'
+    : read.nothingElse && read.only.size === 0 ? ' The text says "nothing else".' : '';
+  return { left, raisedBy };
 }
 
 const ACTION_ANSWERS: Record<string, ActionType[]> = {
@@ -240,76 +217,46 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
   const clarifications: { field: string; question: string }[] = [];
   const assumptions: { field: string; value: string; reason: 'default' | 'inferred' }[] = [];
 
+  /**
+   * The one place where answers count. Call it only when the current text raises the question. The question names
+   * the words that raise it, so an answer to an earlier text does not fit. `accept` gives undefined to ask again.
+   */
+  const settle = <T>(field: string, asked: string, accept: (answer: string) => T | undefined): T | undefined => {
+    const answer = answerTo(input, asked);
+    const settled = answer === undefined ? undefined : accept(answer);
+    if (settled === undefined) addClarification(clarifications, field, asked);
+    return settled;
+  };
+  const amountUpTo = (limit: bigint | undefined) => (answer: string): bigint | undefined => {
+    const reply = readAnswer(answer, 'budget ');
+    const amount = reply?.perAction[0] ?? reply?.totals[0] ?? 0n;
+    return amount > 0n && (limit === undefined || amount <= limit) ? amount : undefined;
+  };
+
   const rawTotal = parseUsdToUsd8(model.maxTotalSpendUsd);
-  const totalCandidates = extractTotalBudgetCandidates(input);
-  let total = 0n;
-
-  if (totalCandidates.length === 0) {
-    addClarification(
-      clarifications,
-      'maxTotalSpendUsd',
-      BUDGET_QUESTION,
-    );
-  } else {
-    const smallest = totalCandidates[0] as bigint;
-    if (rawTotal === null) {
-      total = smallest;
-      if (totalCandidates.length > 1) {
-        addClarification(
-          clarifications,
-          'maxTotalSpendUsd',
-          ONE_BUDGET_QUESTION,
-        );
-      }
-    } else if (rawTotal === smallest && totalCandidates.length === 1) {
-      total = smallest;
-    } else {
-      total = rawTotal < smallest ? rawTotal : smallest;
-      addClarification(
-        clarifications,
-        'maxTotalSpendUsd',
-        BUDGET_MISMATCH_QUESTION,
-      );
-    }
-  }
-  if (total === 0n) {
-    addClarification(
-      clarifications,
-      'maxTotalSpendUsd',
-      BUDGET_QUESTION,
-    );
+  const totals = uniqueSorted(read.totals);
+  const most = totals.at(-1) ?? 0n;
+  let total = totals[0] ?? 0n;
+  if (most === 0n) {
+    total = settle('maxTotalSpendUsd', question('budget'), amountUpTo(undefined)) ?? 0n;
+  } else if (totals.length > 1 || (rawTotal !== null && rawTotal !== total)) {
+    const asked = question(totals.length > 1 ? 'oneBudget' : 'budgetMismatch', ` (${totals.map(formatUsd8).join(', ')})`);
+    if (rawTotal !== null && rawTotal < total) total = rawTotal;
+    total = settle('maxTotalSpendUsd', asked, amountUpTo(most)) ?? total;
   }
 
-  const perAnswerText = answerTo(input, ...PER_QUESTIONS);
-  const perAnswer = perAnswerText === undefined
-    ? []
-    : [readAnswer(perAnswerText, 'budget ')].flatMap((answer) => (answer ? [...answer.perAction, ...answer.totals] : []));
-  const perCandidates = perAnswer.length > 0 ? perAnswer : uniqueSorted(read.perAction);
+  const textPer = uniqueSorted(read.perAction)[0];
   const rawPer = parseUsdToUsd8(model.maxPerActionUsd);
-  let per = total;
-  let perIsDefault = true;
-  if (perCandidates.length > 0) {
-    per = perCandidates[0] as bigint;
-    perIsDefault = false;
-    if (perAnswer.length === 0 && rawPer !== null && rawPer !== per) {
-      per = rawPer < per ? rawPer : per;
-      addClarification(
-        clarifications,
-        'maxPerActionUsd',
-        PER_MISMATCH_QUESTION,
-      );
-    }
-  } else if (rawPer !== null && rawPer > 0n) {
-    per = rawPer;
-    perIsDefault = false;
+  const perIsDefault = textPer === undefined && (rawPer === null || rawPer === 0n);
+  let per = textPer ?? (rawPer === null || rawPer === 0n ? total : rawPer);
+  if (textPer !== undefined && rawPer !== null && rawPer !== textPer) {
+    const asked = question('perMismatch', ` (${formatUsd8(textPer)})`);
+    per = settle('maxPerActionUsd', asked, amountUpTo(textPer)) ?? (rawPer < textPer ? rawPer : textPer);
   }
   if (per > total) {
-    per = total;
-    addClarification(
-      clarifications,
-      'maxPerActionUsd',
-      PER_TOO_LARGE_QUESTION,
-    );
+    const asked = question('perTooLarge', ` (${formatUsd8(per)} and ${formatUsd8(total)})`);
+    // Without a budget there is nothing to compare with yet.
+    per = total === 0n ? total : settle('maxPerActionUsd', asked, amountUpTo(total)) ?? total;
   }
   if (perIsDefault) {
     addAssumption(assumptions, 'maxPerActionUsd', formatUsd8(per), 'default');
@@ -343,10 +290,7 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
     addAssumption(assumptions, 'maxSlippageBps', String(slippageBps), 'default');
   }
 
-  const expiryAnswer = answerTo(input, EXPIRY_QUESTION);
-  const answeredDurations = expiryAnswer === undefined ? [] : readAnswer(expiryAnswer, 'for ')?.durationsSec ?? [];
-  const durations = [...read.durationsSec, ...answeredDurations];
-  const explicitDuration = durations.length > 0 ? Math.min(...durations) : null;
+  const explicitDuration = read.durationsSec.length > 0 ? Math.min(...read.durationsSec) : null;
   const tomorrowNoon = read.untilTomorrowNoon ? tomorrowNoonUtc(nowNumber) : null;
   const modelDuration = model.validForSec ?? null;
   let duration = DEFAULT_VALIDITY_SEC;
@@ -374,11 +318,11 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
       validUntilIsDefault = false;
       addAssumption(assumptions, 'validUntil', new Date(parsedUntil).toISOString(), 'inferred');
     } else {
-      addClarification(
-        clarifications,
-        'validUntil',
-        EXPIRY_QUESTION,
-      );
+      const answered = settle('validUntil', question('expiry'), (answer) => readAnswer(answer, 'for ')?.durationsSec[0]);
+      if (answered !== undefined) {
+        duration = answered;
+        validUntilIsDefault = false;
+      }
     }
   }
   if (validUntilIsDefault) {
@@ -391,40 +335,52 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
   }
   const validUntil = now + BigInt(duration);
 
-  const lockReply = answerTo(input, LOCK_QUESTION) ?? '';
-  const lockAnswer = [...(readAnswer(lockReply, 'keep ')?.locks ?? [])];
-  if (read.unnamedLock && lockAnswer.length === 0 && !/^(?:none|no|nothing)\W*$/i.test(lockReply)) {
-    addClarification(
-      clarifications,
-      'lockedTokens',
-      LOCK_QUESTION,
-    );
-  }
+  const lockAnswer = read.unnamedLocks.length === 0 ? [] : settle(
+    'lockedTokens',
+    question('lock', ` by ${quoted(read.unnamedLocks)}`),
+    (answer) => {
+      if (/^(?:none|no|nothing)[.!]?$/i.test(answer)) return [];
+      const locks = [...(readAnswer(answer, 'keep ')?.locks ?? [])];
+      return locks.length > 0 ? locks : undefined;
+    },
+  ) ?? [];
   // A lock is a limit, so one that only the model saw is kept too.
   const modelLocks = detectTokens((model.lockedTokenSymbols ?? []).join(' '));
   const lockedSymbols = [...new Set([...read.locks, ...lockAnswer, ...modelLocks])];
   const lockedTokens = lockedSymbols.map((symbol) => options.registry.tokens[symbol]);
 
-  const answeredActions = ACTION_ANSWERS[(answerTo(input, ACTIONS_QUESTION) ?? '').toLowerCase().replace(/\W+$/, '')];
-  const inText = actionsIn(read);
-  const textActions = answeredActions ?? inText.actions;
-  const modelActions = answeredActions ? null : model.allowedActions;
-  let actions = modelActions ? textActions.filter((action) => modelActions.includes(action)) : textActions;
-  if (actions.length === 0 || (inText.ask && !answeredActions)) {
-    if (actions.length === 0) actions = textActions;
-    addClarification(clarifications, 'allowedActions', ACTIONS_QUESTION);
+  const { left, raisedBy } = actionsIn(read);
+  const modelLeft = left.filter((action) => model.allowedActions?.includes(action) ?? true);
+  let actions = modelLeft;
+  if (raisedBy !== '' || modelLeft.length === 0) {
+    const asked = question('actions', raisedBy || ' The draft leaves none of the actions in your text.');
+    const answered = settle('allowedActions', asked, (answer) => {
+      const wanted = ACTION_ANSWERS[answer.toLowerCase().replace(/[.!]$/, '')];
+      return wanted && (left.length === 0 || wanted.every((action) => left.includes(action))) ? wanted : undefined;
+    });
+    actions = answered ?? (modelLeft.length > 0 ? modelLeft : left.length > 0 ? left : ['REPAY']);
   }
-  const limited = textActions.length < 2;
+  const limited = left.length < 2;
+
+  /** Only a plain permission in the text counts. The model can only take it away, and then the owner is asked. */
+  const permitted = (verb: 'borrow' | 'swap', field: string, fromModel: boolean | null | undefined): boolean => {
+    const permission = permissionIn(read, verb);
+    const reasons = [
+      ...(permission === 'unclear' && read.refused.has(verb) ? ['The text also says no.'] : []),
+      ...(permission === 'unclear' && (read.only.size > 0 || read.nothingElse) ? ['The text also allows only some actions.'] : []),
+      ...(permission === 'unclear' && read.notIncluded.length > 0 ? [`The text also says ${quoted(read.notIncluded)}.`] : []),
+      ...(permission === 'yes' && fromModel === false ? ['The draft says no.'] : []),
+      ...(permission === 'silent' && fromModel === true ? ['The text does not say it.'] : []),
+    ];
+    if (reasons.length === 0) return permission === 'yes';
+    return settle(field, question(verb, ` ${reasons.join(' ')}`), (answer) => (YES.test(answer) ? true : NO.test(answer) ? false : undefined)) ?? false;
+  };
   const modelSwap = model.swapAllowed === false ? false : model.allowedActions?.includes('SWAP') ?? model.swapAllowed;
-  const swap = decidePermission(input, read, 'swap', SWAP_QUESTION, modelSwap);
-  if (swap.ask) addClarification(clarifications, 'swapAllowed', SWAP_QUESTION);
-  const allowsSwap = swap.allowed;
+  const allowsSwap = permitted('swap', 'swapAllowed', modelSwap);
   if (allowsSwap) actions = [...actions, 'SWAP'];
   const allowedActions = actionBits(actions);
-  const borrow = decidePermission(input, read, 'borrow', BORROW_QUESTION, model.allowBorrow);
-  if (borrow.ask) addClarification(clarifications, 'allowBorrow', BORROW_QUESTION);
-  const allowBorrow = borrow.allowed;
-  open.forEach((clause, index) => addClarification(clarifications, `notIncluded${index + 1}`, notIncludedQuestion(clause)));
+  const allowBorrow = permitted('borrow', 'allowBorrow', model.allowBorrow);
+  open.forEach((clause, index) => addClarification(clarifications, `notIncluded${index + 1}`, question('notIncluded', quoted([clause]))));
   const allowedTargets = [options.registry.targets.lending];
   if ((allowedActions & 4) !== 0) allowedTargets.push(options.registry.targets.swap);
 
@@ -433,7 +389,7 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
       assumptions,
       'allowedActions',
       bitNames(allowedActions).join('|'),
-      allowsSwap || actions.length < textActions.length ? 'inferred' : 'default',
+      allowsSwap || actions.length < left.length ? 'inferred' : 'default',
     );
   }
   addAssumption(assumptions, 'allowBorrow', String(allowBorrow), allowBorrow ? 'inferred' : 'default');
