@@ -13,10 +13,14 @@ if ! command -v forge >/dev/null 2>&1 && [ -x "$HOME/.foundry/bin/forge" ]; then
   export PATH
 fi
 
+# On Windows "python3" can be a stub that only opens the Store, so try it before trusting it.
+PY=python3; "$PY" -c '' >/dev/null 2>&1 || PY=python
+skipped=""
+
 step "secrets";  run bash scripts/check-secrets.sh
 step "script syntax"; for s in scripts/*.sh; do run bash -n "$s"; done
-step "opencode.json valid"; run jq -e . opencode.json >/dev/null
-step "worked example (reference numbers)"; run python3 -I eval/worked_example.py >/dev/null
+step "opencode.json valid"; run "$PY" -I -m json.tool opencode.json >/dev/null
+step "worked example (reference numbers)"; run "$PY" -I eval/worked_example.py >/dev/null
 
 step "contracts"
 if [ -f contracts/foundry.toml ] && command -v forge >/dev/null 2>&1; then
@@ -24,7 +28,8 @@ if [ -f contracts/foundry.toml ] && command -v forge >/dev/null 2>&1; then
   run forge build
   run forge test
   popd >/dev/null
-else echo "skipped (no MandateVault.sol yet or forge missing)"; fi
+elif [ -n "${CI:-}" ]; then echo "FAILED: CI must run the contract tests, but forge is missing"; fail=1
+else echo "skipped (forge missing)"; skipped=" (contract tests SKIPPED: forge missing)"; fi
 
 step "typescript"
 if [ -f package.json ] && command -v pnpm >/dev/null 2>&1; then
@@ -33,7 +38,7 @@ if [ -f package.json ] && command -v pnpm >/dev/null 2>&1; then
 else echo "skipped (no package.json yet)"; fi
 
 step "docs link check (relative .md links)"
-python3 -I - <<'PY' || fail=1
+"$PY" -I - <<'PY' || fail=1
 import re, pathlib, sys
 root = pathlib.Path('.')
 bad = 0
@@ -49,4 +54,4 @@ sys.exit(bad)
 PY
 
 echo
-[ "$fail" -eq 0 ] && echo "VERIFY-ALL: GREEN" || { echo "VERIFY-ALL: RED"; exit 1; }
+[ "$fail" -eq 0 ] && echo "VERIFY-ALL: GREEN$skipped" || { echo "VERIFY-ALL: RED"; exit 1; }

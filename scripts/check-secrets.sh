@@ -25,6 +25,11 @@ while IFS= read -r f; do
   case "${f##*/}" in
     .env|.env.*) if [ "${f##*/}" != ".env.example" ]; then echo "ENV FILE present: $f (must never be committed or packaged)"; hits=1; fi ;;
   esac
+done <<< "$files"
+# One grep over every file finds the few that need a closer look (a grep per file takes minutes on Windows).
+suspects=$(printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 grep -IlE '[0-9a-fA-F]{64}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----' 2>/dev/null)
+while IFS= read -r f; do
+  [ -f "$f" ] || continue
   case "$f" in *.png|*.jpg|*.jpeg|*.gif|*.pdf|*.zip|*.lock|*pnpm-lock.yaml|node_modules/*) continue;; esac
   m=$(grep -InEo '(0x)?[0-9a-fA-F]{64}' "$f" 2>/dev/null | grep -Ev "$ANVIL_KEYS" || true)
   if [ -n "$m" ]; then
@@ -34,7 +39,7 @@ while IFS= read -r f; do
   fi
   a=$(grep -InE '(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)' "$f" 2>/dev/null || true)
   if [ -n "$a" ]; then echo "POSSIBLE API KEY in $f"; hits=1; fi
-done <<< "$files"
+done <<< "$suspects"
 if [ "$use_git" = 1 ] && git ls-files --error-unmatch .env >/dev/null 2>&1; then
   echo ".env is tracked by git!"; hits=1
 fi
