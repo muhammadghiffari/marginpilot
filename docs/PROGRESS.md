@@ -13,9 +13,9 @@
 
 | ID | Result | Proof |
 |---|---|---|
-| R1 All checks from a fresh clone | **partly** | `scripts/verify-all.sh` is green with 150 contract tests and 646 TypeScript tests, nothing left out: `docs/evidence/verify-all-fourth-review-2026-12-25.txt`. That run used the working copy. It stays partly until `verify-all.sh` has run in a fresh clone with submodules. On a local chain the rescue completes: `evidence/anvil-e2e-20261224T180113Z.json` |
+| R1 All checks from a fresh clone | ~~partly~~ pass | `scripts/verify-all.sh` in a fresh clone with submodules on Linux (WSL), at `85c2bef`: 150 contract tests and 646 TypeScript tests, nothing left out: `docs/evidence/verify-all-fresh-clone-2026-12-25.txt`. The web build and `scripts/check-bundle.sh` passed there too, and `scripts/browser-e2e.sh` passed on a local chain: questions, signing, rescue, market reset |
 | R2 The same checks on GitHub | **not shown** | `.github/workflows/verify.yml` is written. Nothing was pushed |
-| R3 Demo without wallet, funds or key | pass on this computer | `apps/web/test/browser_demo.py`. Not online yet, and the container was not built |
+| R3 Demo without wallet, funds or key | pass on this computer | `apps/web/test/browser_demo.py`, repeated on 2026-12-25 in Edge. Not online yet, and the container was not built |
 | R4 Three attacks | pass | `apps/agent/test/attacks.test.ts`, `docs/evidence/attacks-1440.png` |
 | R5 One recorded run with a real model | **not done** | needs the owner's key: `docs/HUMAN.md` |
 | R6 Every claim has proof | pass | the table in `README.md`; claims without proof were removed or are listed as not shown |

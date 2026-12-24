@@ -1,0 +1,644 @@
+Fresh clone with submodules on Linux (WSL), CI=1, commit 85c2bef
+node v22.23.5, forge Version: 1.8.5
+Done in 1.7s using pnpm v10.34.4
+
+== secrets ==
+check-secrets: clean
+
+== script syntax ==
+
+== opencode.json valid ==
+
+== worked example (reference numbers) ==
+
+== contracts ==
+Compiling 37 files with Solc 0.8.24
+Solc 0.8.24 finished in 72.06s
+Compiler run successful with warnings:
+Warning (2519): This declaration shadows an existing declaration.
+    --> test/MandateVault.t.sol:1140:13:
+     |
+1140 |             MandateVault.Action memory a = _baseAction();
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Note: The shadowed declaration is here:
+    --> test/MandateVault.t.sol:1153:9:
+     |
+1153 |         MandateVault.Action memory a = _baseAction();
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Warning (2018): Function state mutability can be restricted to pure
+   --> script/Deploy.s.sol:216:5:
+    |
+216 |     function _contractsJson(Deployment memory d) private view returns (string memory) {
+    |     ^ (Relevant source part starts here and spans across multiple lines).
+
+Warning (2018): Function state mutability can be restricted to pure
+   --> script/Deploy.s.sol:236:5:
+    |
+236 |     function _priceJson(string memory symbol, address token, uint256 priceUsd8, uint256 updatedAt)
+    |     ^ (Relevant source part starts here and spans across multiple lines).
+
+warning[missing-zero-check]: address parameter is used in a state write or value transfer without a zero-address check
+   ╭▸ src/MockSwap.sol:25:36
+   │
+25 │     function swap(address tokenIn, address tokenOut, uint256 amountIn, uint256 minAmountOut)
+   │                                    ━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/missing-zero-check
+
+warning[missing-zero-check]: address parameter is used in a state write or value transfer without a zero-address check
+    ╭▸ src/MandateVault.sol:114:17
+    │
+114 │     constructor(address owner_, address executor_, address oracle_, address reserveToken_) {
+    │                 ━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/missing-zero-check
+
+warning[missing-zero-check]: address parameter is used in a state write or value transfer without a zero-address check
+    ╭▸ src/MandateVault.sol:114:33
+    │
+114 │     constructor(address owner_, address executor_, address oracle_, address reserveToken_) {
+    │                                 ━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/missing-zero-check
+
+warning[erc20-unchecked-transfer]: ERC20 `transfer` or `transferFrom` call does not check the return value
+   ╭▸ src/MockSwap.sol:36:9
+   │
+36 │         MockERC20(tokenIn).transferFrom(msg.sender, address(this), amountIn);
+   │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/erc20-unchecked-transfer
+
+warning[erc20-unchecked-transfer]: ERC20 `transfer` or `transferFrom` call does not check the return value
+   ╭▸ src/MockSwap.sol:37:9
+   │
+37 │         MockERC20(tokenOut).transfer(msg.sender, amountOut);
+   │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/erc20-unchecked-transfer
+
+warning[unused-return]: return value of an external call is not used
+   ╭▸ src/MockSwap.sol:47:32
+   │
+47 │         (uint256 priceUsd8,) = oracle.getPrice(token);
+   │                                ━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/unused-return
+
+warning[unused-return]: return value of an external call is not used
+   ╭▸ src/MockSwap.sol:52:32
+   │
+52 │         (uint256 priceUsd8,) = oracle.getPrice(token);
+   │                                ━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/unused-return
+
+warning[missing-zero-check]: address parameter is used in a state write or value transfer without a zero-address check
+    ╭▸ src/MandateVault.sol:141:26
+    │
+141 │     function setExecutor(address executor_) external onlyOwner {
+    │                          ━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/missing-zero-check
+
+warning[erc20-unchecked-transfer]: ERC20 `transfer` or `transferFrom` call does not check the return value
+   ╭▸ src/LendingSim.sol:67:9
+   │
+67 │         MockERC20(p.collateralToken).transferFrom(msg.sender, address(this), amount);
+   │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/erc20-unchecked-transfer
+
+warning[erc20-unchecked-transfer]: ERC20 `transfer` or `transferFrom` call does not check the return value
+   ╭▸ src/LendingSim.sol:76:9
+   │
+76 │         MockERC20(p.debtToken).transfer(msg.sender, amount);
+   │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/erc20-unchecked-transfer
+
+warning[erc20-unchecked-transfer]: ERC20 `transfer` or `transferFrom` call does not check the return value
+   ╭▸ src/LendingSim.sol:86:23
+   │
+86 │         if (paid > 0) MockERC20(p.debtToken).transferFrom(msg.sender, address(this), paid);
+   │                       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   │
+   ╰ help: https://getfoundry.sh/forge/linting/erc20-unchecked-transfer
+
+warning[reentrancy-events]: event emitted after an external call; reentrancy can reorder or fabricate logs that off-chain consumers rely on
+    ╭▸ src/LendingSim.sol:130:9
+    │
+130 │         emit Liquidated(poolId, user, msg.sender, repayAmount, collateralSeized, repayUsd8 * p.liqBonusBps / 10_000);
+    │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/reentrancy-events
+
+warning[erc20-unchecked-transfer]: ERC20 `transfer` or `transferFrom` call does not check the return value
+    ╭▸ src/LendingSim.sol:127:9
+    │
+127 │         MockERC20(p.debtToken).transferFrom(msg.sender, address(this), repayAmount);
+    │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/erc20-unchecked-transfer
+
+warning[erc20-unchecked-transfer]: ERC20 `transfer` or `transferFrom` call does not check the return value
+    ╭▸ src/LendingSim.sol:128:9
+    │
+128 │         MockERC20(p.collateralToken).transfer(msg.sender, collateralSeized);
+    │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/erc20-unchecked-transfer
+
+warning[unused-return]: return value of an external call is not used
+    ╭▸ src/LendingSim.sol:145:32
+    │
+145 │         (uint256 priceUsd8,) = oracle.getPrice(token);
+    │                                ━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/unused-return
+
+warning[unused-return]: return value of an external call is not used
+    ╭▸ src/LendingSim.sol:150:32
+    │
+150 │         (uint256 priceUsd8,) = oracle.getPrice(token);
+    │                                ━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/unused-return
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/MandateVault.sol:182:13
+    │
+182 │         if (block.timestamp > deadline) revert SignatureExpired();
+    │             ━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[reentrancy-events]: event emitted after an external call; reentrancy can reorder or fabricate logs that off-chain consumers rely on
+    ╭▸ src/MandateVault.sol:317:9
+    │
+317 │         emit MandateSet(m.id, _mandateStructHash(m));
+    │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/reentrancy-events
+
+warning[uninitialized-local]: local variable is read before being initialized
+    ╭▸ src/MandateVault.sol:276:102
+    │
+276 │         if (_isLending(a.actionType) && LendingSim(a.target).healthFactor(a.poolId, address(this)) < hfBefore) {
+    │                                                                                                      ━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/uninitialized-local
+
+warning[non-reentrant-not-first]: `nonReentrant` is not the first modifier
+    ╭▸ src/MandateVault.sol:201:63
+    │
+201 │     function execute(Action calldata a) external onlyExecutor nonReentrant returns (uint256 valueUsd8) {
+    │                                                               ━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/non-reentrant-not-first
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/MandateVault.sol:213:13
+    │
+213 │         if (block.timestamp > a.deadline) revert DeadlineExpired();
+    │             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/MandateVault.sol:216:13
+    │
+216 │         if (block.timestamp < m.validFrom || block.timestamp > m.validUntil) revert MandateExpired();
+    │             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/MandateVault.sol:216:46
+    │
+216 │         if (block.timestamp < m.validFrom || block.timestamp > m.validUntil) revert MandateExpired();
+    │                                              ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
+    ╭▸ src/MandateVault.sol:247:17
+    │
+247 │             if (updatedAt + m.maxPriceAgeSec < block.timestamp) revert StalePrice();
+    │                 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
+
+warning[calls-loop]: external call inside a loop
+    ╭▸ src/MandateVault.sol:444:13
+    │
+444 │         try oracle.getPrice(token) returns (uint256 price, uint256 updated) {
+    │             ━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/calls-loop
+
+warning[reentrancy-events]: event emitted after an external call; reentrancy can reorder or fabricate logs that off-chain consumers rely on
+    ╭▸ src/MandateVault.sol:284:9
+    │
+284 │ ┏         emit ActionExecuted(
+285 │ ┃             a.mandateId, a.nonce, uint8(a.actionType), a.target, a.tokenIn, a.amount, valueUsd8, spentUsd[a.mandateId]
+286 │ ┃         );
+    │ ┗━━━━━━━━━━┛
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/reentrancy-events
+
+warning[require-revert-in-loop]: `require` or `revert` inside a loop
+    ╭▸ src/MandateVault.sol:447:13
+    │
+447 │             revert StalePrice();
+    │             ━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/require-revert-in-loop
+
+warning[require-revert-in-loop]: `require` or `revert` inside a loop
+    ╭▸ src/MandateVault.sol:247:65
+    │
+247 │             if (updatedAt + m.maxPriceAgeSec < block.timestamp) revert StalePrice();
+    │                                                                 ━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/require-revert-in-loop
+
+warning[unsafe-typecast]: typecast can truncate values
+    ╭▸ src/MandateVault.sol:292:34
+    │
+292 │         spentUsd[a.mandateId] += uint128(valueUsd8);
+    │                                  ━━━━━━━━━━━━━━━━━━
+    │
+    ├ note: consider disabling this lint if you're certain the cast is safe
+    │       
+    │       // casting to 'uint128' is safe because [explain why]
+    │       // forge-lint: disable-next-line(unsafe-typecast)
+    │       
+    │       
+    ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
+
+warning[unused-return]: return value of an external call is not used
+    ╭▸ src/MandateVault.sol:306:13
+    │
+306 │             MockSwap(a.target).swap(a.tokenIn, a.tokenOut, a.amount, a.minAmountOut);
+    │             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/unused-return
+
+warning[unused-return]: return value of an external call is not used
+    ╭▸ src/MandateVault.sol:452:9
+    │
+452 │         (priceUsd8,) = oracle.getPrice(token);
+    │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    │
+    ╰ help: https://getfoundry.sh/forge/linting/unused-return
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+     ╭▸ test/MandateVault.t.sol:1390:20
+     │
+ 507 │         vm.warp(block.timestamp + 2 days);
+     │         ───────────────────────────────── `vm.warp` changes this environment here
+     ‡
+1390 │             uint64(block.timestamp),
+     │                    ━━━━━━━━━━━━━━━
+     │
+     ├ help: capture it with `vm.getBlockTimestamp()` instead
+     ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+     ╭▸ test/MandateVault.t.sol:1391:20
+     │
+ 507 │         vm.warp(block.timestamp + 2 days);
+     │         ───────────────────────────────── `vm.warp` changes this environment here
+     ‡
+1391 │             uint64(block.timestamp + 1 days)
+     │                    ━━━━━━━━━━━━━━━
+     │
+     ├ help: capture it with `vm.getBlockTimestamp()` instead
+     ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+     ╭▸ test/MandateVault.t.sol:1441:30
+     │
+ 507 │         vm.warp(block.timestamp + 2 days);
+     │         ───────────────────────────────── `vm.warp` changes this environment here
+     ‡
+1441 │             deadline: uint64(block.timestamp + 1 hours)
+     │                              ━━━━━━━━━━━━━━━
+     │
+     ├ help: capture it with `vm.getBlockTimestamp()` instead
+     ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+    ╭▸ test/MandateVault.t.sol:507:17
+    │
+507 │         vm.warp(block.timestamp + 2 days);
+    │         ────────━━━━━━━━━━━━━━━────────── `vm.warp` changes this environment here
+    │
+    ├ help: capture it with `vm.getBlockTimestamp()` instead
+    ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+     ╭▸ test/MandateVault.t.sol:1390:20
+     │
+ 527 │         vm.warp(validUntil);
+     │         ─────────────────── `vm.warp` changes this environment here
+     ‡
+1390 │             uint64(block.timestamp),
+     │                    ━━━━━━━━━━━━━━━
+     │
+     ├ help: capture it with `vm.getBlockTimestamp()` instead
+     ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
+     ╭▸ test/MandateVault.t.sol:1391:20
+     │
+ 527 │         vm.warp(validUntil);
+     │         ─────────────────── `vm.warp` changes this environment here
+     ‡
+1391 │             uint64(block.timestamp + 1 days)
+     │                    ━━━━━━━━━━━━━━━
+     │
+     ├ help: capture it with `vm.getBlockTimestamp()` instead
+     ╰ help: https://getfoundry.sh/forge/linting/environment-read-across-mutation
+
+No files changed, compilation skipped
+
+Ran 1 test for test/Deploy.t.sol:DeployChainGuardTest
+[PASS] testRefusesEveryChainThatIsNotOnTheTestList() (gas: 7270709)
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 1.07ms (543.14µs CPU time)
+
+Ran 5 tests for test/MockSwap.t.sol:MockSwapTest
+[PASS] test_SetBroken_AdminOnly() (gas: 32371)
+[PASS] test_SetBroken_TogglesSwapRevert() (gas: 202072)
+[PASS] test_Swap_ChargesThirtyBps_UsdcToWeth() (gas: 125345)
+[PASS] test_Swap_ChargesThirtyBps_WethToUsdc() (gas: 189945)
+[PASS] test_Swap_RevertsOneUnitAboveSlippage() (gas: 69448)
+Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 3.19ms (363.89µs CPU time)
+
+Ran 14 tests for test/LendingSim.t.sol:LendingSimTest
+[PASS] test_Borrow_AtExactlyOneAllowedThenReverts() (gas: 187193)
+[PASS] test_HealthFactor_ShockState() (gas: 159610)
+[PASS] test_HealthFactor_ZeroDebtIsMax() (gas: 12692)
+[PASS] test_Liquidate_EventAndBalances() (gas: 320516)
+[PASS] test_Liquidate_RevertsAboveCloseFactor() (gas: 145541)
+[PASS] test_Liquidate_RevertsIfHealthy() (gas: 68538)
+[PASS] test_Liquidate_WorksWhilePoolPaused() (gas: 348164)
+[PASS] test_PausedPool_BlocksSupplyBorrowRepay() (gas: 139325)
+[PASS] test_PoolConfig() (gas: 17550)
+[PASS] test_Repay_CapsAtDebt() (gas: 142402)
+[PASS] test_SeedPosition_AdminOnly() (gas: 35550)
+[PASS] test_SeedPosition_RejectsUnknownPool() (gas: 35683)
+[PASS] test_SeedPosition_WritesPosition() (gas: 82357)
+[PASS] test_SetPoolPaused_AdminOnly() (gas: 32463)
+Suite result: ok. 14 passed; 0 failed; 0 skipped; finished in 2.71ms (878.96µs CPU time)
+
+Ran 7 tests for test/MockTokens.t.sol:MockTokensTest
+[PASS] test_MockERC20_Decimals() (gas: 16539)
+[PASS] test_MockERC20_MintAdminOnly() (gas: 116629)
+[PASS] test_MockERC20_TransferFromSpendsAllowance() (gas: 235034)
+[PASS] test_MockOracle_AdminOnly() (gas: 34788)
+[PASS] test_MockOracle_SetPriceAtKeepsTimestamp() (gas: 105556)
+[PASS] test_MockOracle_SetPriceUsesNow() (gas: 108177)
+[PASS] test_MockOracle_UnknownToken() (gas: 13545)
+Suite result: ok. 7 passed; 0 failed; 0 skipped; finished in 799.11µs (231.90µs CPU time)
+
+Ran 122 tests for test/MandateVault.t.sol:MandateVaultTest
+[PASS] test_Constructor_SetsRoles() (gas: 37687)
+[PASS] test_Effects_ApprovalReset_Supply() (gas: 492821)
+[PASS] test_Effects_ApprovalReset_Swap() (gas: 469916)
+[PASS] test_Effects_BorrowNoApproval() (gas: 591241)
+[PASS] test_Effects_CumulativeBudget() (gas: 990688)
+[PASS] test_Effects_Decimals_100mUSDC_And_0_05mWETH() (gas: 698671)
+[PASS] test_Effects_ExactApproval_GreedyTargetCannotPullMore() (gas: 585259)
+[PASS] test_Effects_FailedSwapRollsBackNonceAndSpend() (gas: 505391)
+[PASS] test_Effects_NonceSpendEventAndApproval() (gas: 451903)
+[PASS] test_Effects_PoolPausedRollsBackNonceAndSpend() (gas: 503806)
+[PASS] test_Effects_ReentrancyReverts() (gas: 989974)
+[PASS] test_Effects_RoundsUpValue() (gas: 484960)
+[PASS] test_Effects_SwapAtLendingSimRollsBack() (gas: 371332)
+[PASS] test_Eip712Digest_MatchesViem_EmptyArrays() (gas: 2471593)
+[PASS] test_Eip712Digest_MatchesViem_NonEmptyArrays() (gas: 2475277)
+[PASS] test_Execute_Check01_ExecutorPasses() (gas: 429362)
+[PASS] test_Execute_Check01_NotExecutor() (gas: 319879)
+[PASS] test_Execute_Check02_Paused() (gas: 357246)
+[PASS] test_Execute_Check02_UnpausedPasses() (gas: 493637)
+[PASS] test_Execute_Check03_ActiveMandatePasses() (gas: 429120)
+[PASS] test_Execute_Check03_NoMandate() (gas: 64355)
+[PASS] test_Execute_Check04_CurrentIdAndNoncePasses() (gas: 429186)
+[PASS] test_Execute_Check04_WrongMandateId() (gas: 327416)
+[PASS] test_Execute_Check04_WrongNonce() (gas: 328576)
+[PASS] test_Execute_Check05_DeadlineExpired() (gas: 328449)
+[PASS] test_Execute_Check05_DeadlineNowPasses() (gas: 428245)
+[PASS] test_Execute_Check06_MandateExpiredAfter() (gas: 331787)
+[PASS] test_Execute_Check06_MandateNotYetValid() (gas: 329818)
+[PASS] test_Execute_Check06_ValidUntilBoundaryPasses() (gas: 572182)
+[PASS] test_Execute_Check07_OneUnitPasses() (gas: 429521)
+[PASS] test_Execute_Check07_ZeroAmount() (gas: 331703)
+[PASS] test_Execute_Check08_ActionNotAllowed() (gas: 337826)
+[PASS] test_Execute_Check08_BorrowAllowedReachesPostCondition() (gas: 572898)
+[PASS] test_Execute_Check08_BorrowForbidden() (gas: 334047)
+[PASS] test_Execute_Check08_SupplyAllowedPasses() (gas: 481976)
+[PASS] test_Execute_Check08_SwapAllowedPasses() (gas: 459882)
+[PASS] test_Execute_Check09_AllowedTargetPasses() (gas: 430481)
+[PASS] test_Execute_Check09_SwapAtLendingSimRevertsTargetNotAllowed() (gas: 353709)
+[PASS] test_Execute_Check09_TargetNotAllowed() (gas: 342470)
+[PASS] test_Execute_Check10_RepayLockedToken() (gas: 343727)
+[PASS] test_Execute_Check10_SupplyLockedTokenPasses() (gas: 482152)
+[PASS] test_Execute_Check10_SwapLockedToken() (gas: 352335)
+[PASS] test_Execute_Check10_UnlockedTokenPasses() (gas: 428856)
+[PASS] test_Execute_Check11_LendingActionAtLendingSimPasses() (gas: 430286)
+[PASS] test_Execute_Check11_LendingActionAtMockSwapRevertsTargetNotAllowed() (gas: 349382)
+[PASS] test_Execute_Check11_MissingReservePriceRevertsStalePrice() (gas: 378447)
+[PASS] test_Execute_Check11_MissingTokenInPriceRevertsStalePrice() (gas: 363813)
+[PASS] test_Execute_Check11_OtherPoolCollateralUnaffected() (gas: 469943)
+[PASS] test_Execute_Check11_PriceAgeBoundary() (gas: 591753)
+[PASS] test_Execute_Check11_StalePoolCollateral() (gas: 414272)
+[PASS] test_Execute_Check11_StaleReservePriceBlocksNonReserveSwap() (gas: 601539)
+[PASS] test_Execute_Check11_StaleTokenIn() (gas: 405651)
+[PASS] test_Execute_Check11_StaleTokenOut() (gas: 412722)
+[PASS] test_Execute_Check12_DeviationBoundaryPasses() (gas: 468287)
+[PASS] test_Execute_Check12_DeviationExceeded() (gas: 415317)
+[PASS] test_Execute_Check13_AtCapPasses() (gas: 428618)
+[PASS] test_Execute_Check13_PerActionCapExceeded() (gas: 381313)
+[PASS] test_Execute_Check14_AtBudgetPasses() (gas: 456818)
+[PASS] test_Execute_Check14_BudgetExceeded() (gas: 428245)
+[PASS] test_Execute_Check15_AtSlippageBoundaryPasses() (gas: 460058)
+[PASS] test_Execute_Check15_SlippageExceeded() (gas: 388486)
+[PASS] test_Execute_Check16_HfDecreases() (gas: 601522)
+[PASS] test_Execute_Check16_HfImprovesPasses() (gas: 718622)
+[PASS] test_Execute_Check16_ReserveAtBoundaryPasses() (gas: 488623)
+[PASS] test_Execute_Check16_ReserveBelowMinimum() (gas: 515201)
+[PASS] test_Execute_Order01_NotExecutorBeforePaused() (gas: 93515)
+[PASS] test_Execute_Order02_PausedBeforeMandateInactive() (gas: 98940)
+[PASS] test_Execute_Order03_StaleActionBeforeDeadlineExpired() (gas: 327810)
+[PASS] test_Execute_Order04_DeadlineBeforeMandateExpired() (gas: 327799)
+[PASS] test_Execute_Order05_ZeroAmountBeforeActionNotAllowed() (gas: 334960)
+[PASS] test_Execute_Order06_ActionNotAllowedBeforeTarget() (gas: 341335)
+[PASS] test_Execute_Order07_SwapRoleBeforeAssetLocked() (gas: 352743)
+[PASS] test_Execute_Order07_TargetBeforeAssetLocked() (gas: 344110)
+[PASS] test_Execute_Order08_StalePriceBeforeDeviation() (gas: 412041)
+[PASS] test_Execute_Order09_DeviationBeforePerActionCap() (gas: 416218)
+[PASS] test_Execute_Order10_PerActionCapBeforeBudget() (gas: 381481)
+[PASS] test_Execute_Order11_BudgetBeforeSlippage() (gas: 427516)
+[PASS] test_Execute_Order12_MandateInactiveBeforeStaleAction() (gas: 63651)
+[PASS] test_Execute_Order13_MandateExpiredBeforeZeroAmount() (gas: 330103)
+[PASS] test_Execute_Order14_AssetLockedBeforeStalePrice() (gas: 384858)
+[PASS] test_LiquidReserveUsd8_ReadsReserveAtOraclePrice() (gas: 84329)
+[PASS] test_OwnerWithdraw_OnlyOwner() (gas: 37766)
+[PASS] test_OwnerWithdraw_WorksWhilePausedAndNoMandate() (gas: 119750)
+[PASS] test_OwnerWithdraw_WorksWithExpiredMandate() (gas: 299393)
+[PASS] test_Pause_EmitsEvent() (gas: 43376)
+[PASS] test_Pause_Executor() (gas: 44860)
+[PASS] test_Pause_OutsiderReverts() (gas: 39424)
+[PASS] test_Pause_Owner() (gas: 45936)
+[PASS] test_RevokeMandate_ClearsAndBlocksExecution() (gas: 414220)
+[PASS] test_RevokeMandate_NoActiveReverts() (gas: 38591)
+[PASS] test_RevokeMandate_OnlyOwner() (gas: 296268)
+[PASS] test_SetExecutor_OwnerOnlyAndEffective() (gas: 147890)
+[PASS] test_SetMandateWithSig_ExpiredDeadline() (gas: 48253)
+[PASS] test_SetMandateWithSig_IdMustBeNext() (gas: 48158)
+[PASS] test_SetMandateWithSig_ReplayRevertsBadNonce() (gas: 281346)
+[PASS] test_SetMandateWithSig_ValidFromRelayer() (gas: 279792)
+[PASS] test_SetMandateWithSig_WrongSigner() (gas: 60187)
+[PASS] test_SetMandate_IdMustBeNext() (gas: 374698)
+[PASS] test_SetMandate_OnlyOwner() (gas: 42590)
+[PASS] test_SetMandate_OwnerStoresAndActivates() (gas: 277097)
+[PASS] test_T01_SwapLockedTokenRevertsAssetLocked() (gas: 353574)
+[PASS] test_T01_SwapNotAllowedRevertsActionNotAllowed() (gas: 337936)
+[PASS] test_T02_BudgetReplanRevertsAndSpentUnchanged() (gas: 437036)
+[PASS] test_T03_BorrowForbidden() (gas: 333475)
+[PASS] test_T04_TargetNotAllowed() (gas: 349360)
+[PASS] test_T05_StalePriceReverts() (gas: 406839)
+[PASS] test_T05b_PriceDeviationRevertsAfterQuoteMoves() (gas: 416637)
+[PASS] test_T06_SlippageExceeded() (gas: 387562)
+[PASS] test_T07_PoolPausedRevertsAndRollsBackNonceAndSpend() (gas: 493429)
+[PASS] test_T09_SignatureReplayWrongSignerAndExpired() (gas: 365962)
+[PASS] test_T09b_StaleActionAfterNonceUsed() (gas: 465069)
+[PASS] test_T09c_WrongVaultOrChainDomainRejected() (gas: 110463)
+[PASS] test_T09d_HighSMalleableSignatureRejected() (gas: 56515)
+[PASS] test_T09e_RecoveryIdHandling() (gas: 398436)
+[PASS] test_T09f_WrongLengthAndUnrecoverableSignaturesRejected() (gas: 257956)
+[PASS] test_T09g_PinnedDigestMatchesViem() (gas: 6355)
+[PASS] test_T10_NonOwnerCannotAdminister() (gas: 144800)
+[PASS] test_T11_PauseMidRunBlocksNextExecuteButOwnerCanWithdraw() (gas: 588484)
+[PASS] test_T15_ExecutorDirectForbiddenSwapReverts() (gas: 337361)
+[PASS] test_T16_ExecutorCanPauseButNotUnpause() (gas: 80688)
+[PASS] test_Typehash_MatchesSpec() (gas: 14510)
+[PASS] test_Unpause_OwnerOnly() (gas: 103792)
+Suite result: ok. 122 passed; 0 failed; 0 skipped; finished in 19.01ms (37.41ms CPU time)
+
+Ran 1 test for test/Invariants.t.sol:VaultInvariantsTest
+[PASS]
+VaultInvariantsTest invariants:
+[PASS] invariant_NonceMonotonic
+[PASS] invariant_SpentAtOrBelowMandateCap
+[PASS] invariant_SpentMonotonic
+ VaultInvariantsTest invariants (runs: 64, calls: 6400, reverts: 0)
+
+╭-----------------------+--------------+-------+---------+----------╮
+| Contract              | Selector     | Calls | Reverts | Discards |
++===================================================================+
+| VaultInvariantHandler | executeRepay | 6400  | 0       | 0        |
+╰-----------------------+--------------+-------+---------+----------╯
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 2.17s (2.17s CPU time)
+
+Ran 6 test suites in 2.18s (2.20s CPU time): 150 tests passed, 0 failed, 0 skipped (150 total tests)
+
+== typescript ==
+Scope: 4 of 5 workspace projects
+packages/core typecheck$ tsc -p tsconfig.json
+packages/core typecheck: Done
+apps/agent typecheck$ tsc -p tsconfig.json
+apps/web typecheck$ tsc -p tsconfig.json
+eval typecheck$ tsc -p tsconfig.json
+eval typecheck: Done
+apps/web typecheck: Done
+apps/agent typecheck: Done
+Scope: 4 of 5 workspace projects
+packages/core test$ vitest run --config ../../vitest.config.ts
+packages/core test:  RUN  v3.2.6 ~/mp-clone-pu2U/repo/packages/core
+packages/core test:  ✓ test/policy.test.ts (26 tests) 9ms
+packages/core test:  ✓ test/mock-chain.test.ts (13 tests) 28ms
+packages/core test:  ✓ test/optimizer.test.ts (13 tests) 43ms
+packages/core test:  ✓ test/ledger.test.ts (5 tests) 14ms
+packages/core test:  ✓ test/audit-redact.test.ts (11 tests) 22ms
+packages/core test:  ✓ test/schemas.test.ts (9 tests) 12ms
+packages/core test:  ✓ test/math.test.ts (8 tests) 5ms
+packages/core test:  ✓ test/state-machines.test.ts (10 tests) 7ms
+packages/core test:  ✓ test/workspace.test.ts (1 test) 281ms
+packages/core test:  Test Files  9 passed (9)
+packages/core test:       Tests  96 passed (96)
+packages/core test:    Start at  01:16:27
+packages/core test:    Duration  2.20s (transform 435ms, setup 0ms, collect 3.53s, tests 422ms, environment 2ms, prepare 945ms)
+packages/core test: Done
+apps/web test$ vitest run --passWithNoTests --config ../../vitest.config.ts
+apps/agent test$ vitest run --passWithNoTests --config ../../vitest.config.ts
+eval test$ vitest run --config ../vitest.config.ts --root . --passWithNoTests
+apps/web test:  RUN  v3.2.6 ~/mp-clone-pu2U/repo/apps/web
+eval test:  RUN  v3.2.6 ~/mp-clone-pu2U/repo/eval
+apps/agent test:  RUN  v3.2.6 ~/mp-clone-pu2U/repo/apps/agent
+apps/web test:  ✓ test/instruction.test.ts (5 tests) 9ms
+apps/web test:  ✓ test/format.test.ts (2 tests) 7ms
+eval test:  ✓ test/part1.test.ts (2 tests) 84ms
+eval test:  ✓ test/report.test.ts (2 tests) 80ms
+apps/web test:  ✓ test/api.test.ts (7 tests) 60ms
+apps/web test:  ✓ test/view.test.tsx (7 tests) 109ms
+eval test:  ✓ test/part2.test.ts (2 tests) 152ms
+apps/web test:  Test Files  4 passed (4)
+apps/web test:       Tests  21 passed (21)
+apps/web test:    Start at  01:16:30
+apps/web test:    Duration  2.71s (transform 1.09s, setup 0ms, collect 3.61s, tests 185ms, environment 1ms, prepare 1.17s)
+apps/web test: Done
+eval test:  ✓ test/cli.test.ts (2 tests) 8ms
+eval test:  Test Files  4 passed (4)
+eval test:       Tests  8 passed (8)
+eval test:    Start at  01:16:30
+eval test:    Duration  3.37s (transform 1.08s, setup 0ms, collect 5.04s, tests 324ms, environment 1ms, prepare 1.22s)
+eval test: Done
+apps/agent test:  ✓ test/api.test.ts (10 tests) 541ms
+apps/agent test:  ✓ test/openai-compat.test.ts (26 tests) 496ms
+apps/agent test:    ✓ OpenAICompatLlm (local mock HTTP server only) > a timeout while the answer is read says that the time ran out  304ms
+apps/agent test:  ✓ test/visitors.test.ts (17 tests) 606ms
+apps/agent test:  ✓ test/live-run.test.ts (25 tests) 86ms
+apps/agent test:  ✓ test/runtime.test.ts (17 tests) 106ms
+apps/agent test:  ✓ test/api-busy.test.ts (33 tests) 4332ms
+apps/agent test:    ✓ the kill switch > does not wait for a state read that hangs  3007ms
+apps/agent test:  ✓ test/mandate.test.ts (8 tests) 85ms
+apps/agent test:  ✓ test/mandate-answers.test.ts (41 tests) 148ms
+apps/agent test:  ✓ test/mandate-reader.test.ts (116 tests) 127ms
+apps/agent test:  ✓ test/orchestrator.test.ts (20 tests) 5905ms
+apps/agent test:    ✓ B-09 scenarios on MockChainPort (SIMULATED) > a mandate that does not match the active mandate on chain fails closed  910ms
+apps/agent test:    ✓ B-09 scenarios on MockChainPort (SIMULATED) > a stale post-action read is retried, never recorded as a $0 spend  607ms
+apps/agent test:    ✓ B-09 scenarios on MockChainPort (SIMULATED) > a mined payment stays in the report when the next read fails: hash kept, amount not known, owner asked  1809ms
+apps/agent test:    ✓ B-09 scenarios on MockChainPort (SIMULATED) > a mined payment stays in the report when the next read stays old: hash kept, amount not known, owner asked  1807ms
+apps/agent test:    ✓ B-09 scenarios on MockChainPort (SIMULATED) > one failed read after a mined action is only retried  606ms
+apps/agent test:  ✓ test/mandate-permissions.test.ts (68 tests) 104ms
+apps/agent test:  ✓ test/config.test.ts (18 tests) 72ms
+apps/agent test:  ✓ test/relay.test.ts (7 tests) 76ms
+apps/agent test:  ✓ test/mandate-not-included.test.ts (53 tests) 96ms
+apps/agent test:  ✓ test/api-hardening.test.ts (12 tests) 348ms
+apps/agent test:  ✓ test/llm.test.ts (9 tests) 12ms
+apps/agent test:  ✓ test/viem-port.test.ts (7 tests) 22ms
+apps/agent test:  ✓ test/attacks.test.ts (9 tests) 217ms
+apps/agent test:  ✓ test/evidence.test.ts (4 tests) 11ms
+apps/agent test:  ✓ test/guards.test.ts (14 tests) 6ms
+apps/agent test:  ✓ test/run-session.test.ts (1 test) 31ms
+apps/agent test:  ✓ test/baseline.test.ts (2 tests) 3ms
+apps/agent test:  ✓ test/eip712-pin.test.ts (1 test) 13ms
+apps/agent test:  ✓ test/viem-port-block-cache.test.ts (1 test) 2117ms
+apps/agent test:    ✓ ViemChainPort snapshots > ask the node for the head block on every attempt (no cached block number)  2116ms
+apps/agent test:  ✓ test/rpc-url.test.ts (2 tests) 9462ms
+apps/agent test:    ✓ a failing RPC never puts its URL in the run result or the audit log  7437ms
+apps/agent test:    ✓ the start error never shows the RPC URL  2011ms
+apps/agent test:  Test Files  25 passed (25)
+apps/agent test:       Tests  521 passed (521)
+apps/agent test:    Start at  01:16:30
+apps/agent test:    Duration  20.48s (transform 2.04s, setup 0ms, collect 13.13s, tests 25.02s, environment 5ms, prepare 3.06s)
+apps/agent test: Done
+
+== docs link check (relative .md links) ==
+
+VERIFY-ALL: GREEN

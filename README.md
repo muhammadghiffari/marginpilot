@@ -46,7 +46,7 @@ Every browser gets its own simulated market. The agent in the demo is a **script
 | Each log entry is chained to the one before it with a hash | [`audit-redact.test.ts`](packages/core/test/audit-redact.test.ts) |
 | On 500 made-up two-loan cases the planner loses $13.92 less on average than a simple rule (95% interval $10.40 to $17.62). It wins 118, ties 158 and **loses 224** cases | [Evaluation](eval/results/2026-10-20T09-44-04-427Z/summary.md), [same numbers when repeated](docs/evidence/eval-part1-repeat-2026-12-24.md) on 2026-12-24 with `pnpm eval:run -- --part 1 --seed 1` |
 
-**Tests:** 150 contract tests and 646 TypeScript tests (96 core, 521 agent, 21 web, 8 evaluation) passed on 2026-12-25 on the developer computer, not yet on GitHub: see [the check results](docs/evidence/README.md).
+**Tests:** 150 contract tests and 646 TypeScript tests (96 core, 521 agent, 21 web, 8 evaluation) passed on 2026-12-25 from a fresh clone on the developer computer, not yet on GitHub: see [the check results](docs/evidence/README.md).
 
 ## Not shown yet, and not claimed
 
