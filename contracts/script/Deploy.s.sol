@@ -33,6 +33,8 @@ contract Deploy is Script {
     // Anvil account 1. Local only; any other chain must set EXECUTOR_ADDRESS.
     address private constant ANVIL_EXECUTOR = 0x70997970C51812dc3A010C7d01b50e0d17dc79C8;
 
+    error ChainNotAllowed(uint256 chainId);
+
     struct Deployment {
         MockERC20 usdc;
         MockERC20 weth;
@@ -48,6 +50,10 @@ contract Deploy is Script {
     }
 
     function run() external {
+        // Anvil, the throwaway E2E chain, Sepolia and Base Sepolia. A main network never gets past this line.
+        uint256 id = block.chainid;
+        if (id != 31337 && id != 31338 && id != 11155111 && id != 84532) revert ChainNotAllowed(id);
+
         Deployment memory d;
         d.deployer = msg.sender;
         d.owner = vm.envOr("OWNER_ADDRESS", d.deployer);
