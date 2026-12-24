@@ -20,6 +20,11 @@ interface MockServer {
 
 const servers: MockServer[] = [];
 
+// Ports from 1024 up that fetch refuses ("bad port"). Windows can give one of them to listen(0).
+const FETCH_BLOCKED_PORTS = new Set([
+  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+]);
+
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((server) => server.close()));
 });
@@ -38,6 +43,10 @@ async function mockServer(reply: (body: Record<string, unknown>) => MockReply): 
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  while (FETCH_BLOCKED_PORTS.has((server.address() as AddressInfo).port)) {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  }
   const address = server.address() as AddressInfo;
   const mock: MockServer = {
     baseUrl: `http://127.0.0.1:${address.port}`,
