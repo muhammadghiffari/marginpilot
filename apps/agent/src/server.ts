@@ -1,6 +1,7 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { errorText } from '@marginpilot/core';
 import { createPublicClient, http, parseAbi } from 'viem';
 
 import { buildServer } from './api/server.js';
@@ -149,8 +150,7 @@ async function main() {
 }
 
 const app = await main().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : 'startup failed';
-  console.error(`MarginPilot failed to start: ${message}`);
+  console.error(`MarginPilot failed to start: ${errorText(error)}`);
   process.exit(1);
 });
 

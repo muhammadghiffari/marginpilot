@@ -37,7 +37,7 @@ command -v forge >/dev/null || fail "forge not found"
 command -v cast >/dev/null || fail "cast not found"
 command -v jq >/dev/null || fail "jq not found"
 
-CHAIN_ID="${CHAIN_ID:-$(cast chain-id --rpc-url "$RPC_URL" 2>/dev/null)}" || fail "no chain at $RPC_URL (run scripts/dev-anvil.sh)"
+CHAIN_ID="${CHAIN_ID:-$(cast chain-id --rpc-url "$RPC_URL" 2>/dev/null)}" || fail "no chain at RPC_URL (local: run scripts/dev-anvil.sh)"
 [ "$(cast chain-id --rpc-url "$RPC_URL")" = "$CHAIN_ID" ] || fail "RPC chain id does not match CHAIN_ID=$CHAIN_ID"
 
 if [ -n "${OWNER_ACCOUNT:-}" ] || [ -n "${EXECUTOR_ACCOUNT:-}" ]; then

@@ -11,7 +11,7 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { AddressSchema, MOCK_ORACLE_ABI, type Address } from '@marginpilot/core';
+import { AddressSchema, MOCK_ORACLE_ABI, errorText, type Address } from '@marginpilot/core';
 import { createPublicClient, createWalletClient, defineChain, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
@@ -77,6 +77,6 @@ async function main(): Promise<void> {
 }
 
 await main().catch((error: unknown) => {
-  console.error(`refresh-prices: ${error instanceof Error ? error.message : 'failed'}`);
+  console.error(`refresh-prices: ${errorText(error)}`);
   process.exit(1);
 });

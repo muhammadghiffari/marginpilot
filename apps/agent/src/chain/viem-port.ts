@@ -5,6 +5,7 @@ import {
   MOCK_ORACLE_ABI,
   MOCK_SWAP_ABI,
   ErrorNameSchema,
+  errorText,
   type Action,
   type Address,
   type ChainPort,
@@ -20,7 +21,6 @@ import {
   type VaultSnapshot,
 } from '@marginpilot/core';
 import {
-  BaseError,
   createPublicClient,
   createWalletClient,
   defineChain,
@@ -201,8 +201,7 @@ export function decodeChainError(error: unknown): { error: ErrorName | 'Unknown'
       }
     }
   }
-  const message = error instanceof BaseError ? error.shortMessage : error instanceof Error ? error.message : 'chain error';
-  return { error: 'Unknown', raw: message.slice(0, 300) };
+  return { error: 'Unknown', raw: errorText(error).slice(0, 300) };
 }
 
 function field(value: unknown, key: string, index: number): unknown {

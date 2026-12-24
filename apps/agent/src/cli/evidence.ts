@@ -13,7 +13,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { MANDATE_VAULT_ABI } from '@marginpilot/core';
+import { MANDATE_VAULT_ABI, errorText } from '@marginpilot/core';
 import { createPublicClient, defineChain, http, toEventSelector, type Hex } from 'viem';
 import { z } from 'zod';
 
@@ -88,7 +88,7 @@ function pushEntry(manifest: Manifest, entry: Manifest['entries'][number]): void
 
 async function getJson(url: string): Promise<unknown> {
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url} -> HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`${new URL(url).pathname} -> HTTP ${response.status}`);
   return response.json();
 }
 
@@ -183,6 +183,6 @@ if (!run) {
   process.exit(2);
 }
 await run(options).catch((error: unknown) => {
-  console.error(`evidence: ${error instanceof Error ? error.message : 'failed'}`);
+  console.error(`evidence: ${errorText(error)}`);
   process.exit(1);
 });

@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest';
+import { BaseError, HttpRequestError } from 'viem';
 
 import {
   AuditLog,
   REDACTED,
   REDACTED_KEY,
+  errorText,
   redactText,
   redactValue,
   secretValuesFromEnv,
@@ -122,5 +124,26 @@ describe('hash-chained audit log', () => {
     first.append('plan', { id: 'p', amount: 1n });
     second.append('plan', { id: 'p', amount: 1n });
     expect(first.entries).toEqual(second.entries);
+  });
+});
+
+describe('RPC URLs', () => {
+  const RPC = 'https://user:pass-word@rpc.example/v3/MADE-UP-KEY?token=MADE-UP-TOKEN';
+  const leaked = (text: string) => ['MADE-UP', 'pass-word', 'user:'].filter((part) => text.includes(part));
+
+  test('redactText and the audit log drop the whole URL', () => {
+    expect(leaked(redactText(`HTTP request failed. URL: ${RPC}\nws too: wss://x.example/MADE-UP-KEY`))).toEqual([]);
+    const log = new AuditLog('run-url', { now: () => 1 });
+    log.append('tool.error', { error: `URL: ${RPC}`, nested: [{ cause: `fetch ${RPC}` }] });
+    expect(leaked(log.toJSONL())).toEqual([]);
+  });
+
+  test('errorText never shows the URL of a viem error, a wrapped one or a plain one, and keeps a hash', () => {
+    const http = new HttpRequestError({ url: RPC, body: { method: 'eth_call' }, details: `Failed to parse URL from ${RPC}` });
+    const errors = [http, new BaseError('Outer.', { cause: http }), new Error(`outer: ${http.message}`, { cause: http }), RPC];
+    for (const error of errors) expect(leaked(errorText(error))).toEqual([]);
+    expect(errorText(http)).toBe('HTTP request failed.');
+    const hash = `0x${'ab'.repeat(32)}`;
+    expect(errorText(new Error(`tx ${hash} not confirmed`))).toContain(hash);
   });
 });

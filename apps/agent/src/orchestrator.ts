@@ -9,6 +9,7 @@ import {
   reconcileLedgerEntry,
   type Action,
   type Address,
+  errorText,
   type AuditEntry,
   type ChainPort,
   type ErrorName,
@@ -141,10 +142,6 @@ function uniqueAddresses(addresses: readonly Address[]): Address[] {
   return [...seen.values()];
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function jsonContent(value: unknown): string {
   return JSON.stringify(encodeJson(withoutUndefined(value)));
 }
@@ -225,7 +222,7 @@ export class RescueOrchestrator {
     try {
       await this.chain.pause();
     } catch (error) {
-      this.auditLog.append('abort', { reason, source: 'kill_switch', pauseError: errorMessage(error) });
+      this.auditLog.append('abort', { reason, source: 'kill_switch', pauseError: errorText(error) });
     }
   }
 
@@ -239,7 +236,7 @@ export class RescueOrchestrator {
     try {
       await this.observe(true);
     } catch (error) {
-      this.abort(`initial observation failed: ${errorMessage(error)}`);
+      this.abort(`initial observation failed: ${errorText(error)}`);
       return this.finalize();
     }
     if (this.halted) return this.finalize();
@@ -261,7 +258,7 @@ export class RescueOrchestrator {
           temperature: 0,
         });
       } catch (error) {
-        this.abort(`LLM call failed: ${errorMessage(error)}`);
+        this.abort(`LLM call failed: ${errorText(error)}`);
         break;
       }
 
@@ -415,7 +412,7 @@ export class RescueOrchestrator {
             this.auditLog.append('abort', {
               reason: args.data.reason,
               source: 'pause_vault',
-              pauseError: errorMessage(error),
+              pauseError: errorText(error),
             });
             return { ok: false, error: 'PauseFailed' };
           }
@@ -429,8 +426,8 @@ export class RescueOrchestrator {
           return this.finishRun();
       }
     } catch (error) {
-      this.auditLog.append('tool.error', { tool: call.name, error: errorMessage(error) });
-      return { ok: false, error: 'ToolError', detail: errorMessage(error) };
+      this.auditLog.append('tool.error', { tool: call.name, error: errorText(error) });
+      return { ok: false, error: 'ToolError', detail: errorText(error) };
     }
   }
 
@@ -529,7 +526,7 @@ export class RescueOrchestrator {
       } catch (error) {
         this.halt({
           kind: 'STALE_OR_CONFLICTING_DATA',
-          detail: `missing plan price: ${errorMessage(error)}`,
+          detail: `missing plan price: ${errorText(error)}`,
         });
         return { ok: false, error: 'StalePrice' };
       }
@@ -691,8 +688,8 @@ export class RescueOrchestrator {
     try {
       simulation = await this.chain.simulate(entry.action);
     } catch (error) {
-      this.halt({ kind: 'NEEDS_OWNER_DECISION', detail: `simulation failed: ${errorMessage(error)}` });
-      return { ok: false, error: 'Unknown', raw: errorMessage(error) };
+      this.halt({ kind: 'NEEDS_OWNER_DECISION', detail: `simulation failed: ${errorText(error)}` });
+      return { ok: false, error: 'Unknown', raw: errorText(error) };
     }
     if (!simulation.ok) {
       this.recordRejected(entry, simulation.error, simulation.raw, 'simulation rejected', planAge);
@@ -736,8 +733,8 @@ export class RescueOrchestrator {
     try {
       result = await this.chain.submit(entry.action);
     } catch (error) {
-      this.halt({ kind: 'NEEDS_OWNER_DECISION', detail: `submit failed: ${errorMessage(error)}` });
-      return { ok: false, error: 'Unknown', raw: errorMessage(error) };
+      this.halt({ kind: 'NEEDS_OWNER_DECISION', detail: `submit failed: ${errorText(error)}` });
+      return { ok: false, error: 'Unknown', raw: errorText(error) };
     }
 
     this.auditLog.append('action.submitted', {
@@ -953,13 +950,13 @@ export class RescueOrchestrator {
         planId: this.currentPlanValue?.planId,
         actionIndex: entry.index,
         txHash: result.txHash,
-        reason: `getTx failed: ${errorMessage(error)}`,
+        reason: `getTx failed: ${errorText(error)}`,
       });
       this.halt({
         kind: 'STALE_OR_CONFLICTING_DATA',
         detail: `transaction ${result.txHash} is unknown and could not be reconciled; it was not resubmitted`,
       });
-      return { ok: false, error: 'Unknown', raw: errorMessage(error), txHash: result.txHash };
+      return { ok: false, error: 'Unknown', raw: errorText(error), txHash: result.txHash };
     }
 
     if (tx.status === 'mined' && tx.success) {
