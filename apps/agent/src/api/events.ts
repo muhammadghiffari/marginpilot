@@ -116,7 +116,7 @@ function lastToolResult(request: LlmRequest<unknown>): ToolResultView | undefine
   return undefined;
 }
 
-function marketOf(registry: TokenRegistry) {
+export function marketOf(registry: TokenRegistry) {
   return {
     reserveToken: registry.tokens.mUSDC,
     lendingSim: registry.targets.lending,

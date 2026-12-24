@@ -278,6 +278,7 @@ export class RescueOrchestrator {
         break;
       }
 
+      messages.push({ role: 'assistant', content: response.text, toolCalls: response.toolCalls });
       for (const call of response.toolCalls) {
         if (this.isTerminal()) break;
         this.toolCalls += 1;
@@ -286,7 +287,7 @@ export class RescueOrchestrator {
           break;
         }
         const result = await this.dispatch(call);
-        messages.push({ role: 'tool', name: call.name, content: jsonContent(result) });
+        messages.push({ role: 'tool', name: call.name, toolCallId: call.id, content: jsonContent(result) });
       }
     }
 

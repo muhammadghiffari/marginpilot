@@ -11,3 +11,10 @@ The pull request check does the same on GitHub.
 1. The push address in this clone is switched off on purpose. Set it back: `git remote set-url --push origin https://github.com/muhammadghiffari/marginpilot.git`
 2. The new file `.github/workflows/verify.yml` needs a GitHub login with the `workflow` permission: `gh auth refresh -s workflow`
 3. `git push -u origin final/public-demo`, then open a pull request. The `verify` check must be green before you merge.
+
+## 3. Record one run with a real model (PRD R5)
+1. Make a key at your model provider, and set a spending limit there too.
+2. Copy `.env.example` to `.env` and fill in `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` (OpenAI-compatible, ending in `/v1` or similar), `LLM_API_KEY`, and the two prices `LLM_INPUT_USD_PER_MTOK` and `LLM_OUTPUT_USD_PER_MTOK` from the provider's price page. The cost cap of 1 US dollar is only right if these prices are right.
+3. `pnpm --filter @marginpilot/agent live-run`
+4. `pnpm --filter @marginpilot/agent live-run --attack` (the same run with a hidden instruction in the market data)
+5. The record is saved in `evidence/live-runs/`. Read it, run `bash scripts/check-secrets.sh`, then commit it. A run where the vault stopped a bad proposal is a good result too.

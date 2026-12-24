@@ -154,4 +154,53 @@ describe('OpenAICompatLlm (local mock HTTP server only)', () => {
     })).toBeInstanceOf(OpenAICompatLlm);
     expect(createLlmClientFromEnv({})).toBeInstanceOf(LiveLlmClient);
   });
+
+  const turnTwo = {
+    ...request,
+    maxOutputTokens: 500,
+    messages: [
+      ...request.messages,
+      { role: 'assistant' as const, content: '', toolCalls: [{ id: 'call_9', name: 'get_state', arguments: { a: 1 } }] },
+      { role: 'tool' as const, name: 'get_state', toolCallId: 'call_9', content: '{"ok":true}' },
+    ],
+  };
+
+  test('sends the tool call before its result, with the same id, and caps the answer length', async () => {
+    const server = await mockServer(() => ({ status: 200, body: okBody({ content: 'done' }) }));
+    const llm = new OpenAICompatLlm({ primary: { provider: 'p', model: 'm', baseUrl: server.baseUrl, apiKey: '' } });
+    await llm.complete(turnTwo);
+    expect(server.requests[0]?.max_tokens).toBe(500);
+    expect((server.requests[0]?.messages as unknown[]).slice(2)).toEqual([
+      { role: 'assistant', content: '', tool_calls: [
+        { id: 'call_9', type: 'function', function: { name: 'get_state', arguments: '{"a":1}' } }] },
+      { role: 'tool', content: '{"ok":true}', tool_call_id: 'call_9' },
+    ]);
+  });
+
+  test('an endpoint without tool support never sees tool messages', async () => {
+    const server = await mockServer((body) => body.tools === undefined
+      ? { status: 200, body: okBody({ content: 'done' }) }
+      : { status: 400, body: { error: 'tools unsupported' } });
+    const llm = new OpenAICompatLlm({ primary: { provider: 'p', model: 'm', baseUrl: server.baseUrl, apiKey: '' } });
+    await llm.complete(turnTwo);
+    const messages = server.requests[1]?.messages as { role: string; content: string }[];
+    expect(messages.map((message) => message.role)).toEqual(['system', 'user', 'assistant', 'user', 'user']);
+    expect(messages[3]?.content).toContain('{"ok":true}');
+  });
+
+  test('broken JSON arguments stay broken instead of becoming an empty, valid call', async () => {
+    const server = await mockServer(() => ({ status: 200, body: okBody({
+      tool_calls: [{ id: 'c', function: { name: 'finish_run', arguments: '{"index": 0' } }],
+    }) }));
+    const llm = new OpenAICompatLlm({ primary: { provider: 'p', model: 'm', baseUrl: server.baseUrl, apiKey: '' } });
+    expect((await llm.complete(request)).toolCalls[0]?.arguments).toBe('{"index": 0');
+  });
+
+  test('a refused request says why, without the key', async () => {
+    const server = await mockServer(() => ({ status: 401, body: { error: 'bad key local-key-1234' } }));
+    const llm = new OpenAICompatLlm({ primary: { provider: 'p', model: 'm', baseUrl: server.baseUrl, apiKey: 'local-key-1234' } });
+    const error = await llm.complete(request).catch((reason: unknown) => reason) as Error;
+    expect(error.message).toContain('bad key');
+    expect(error.message).not.toContain('local-key-1234');
+  });
 });

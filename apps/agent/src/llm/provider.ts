@@ -1,3 +1,5 @@
+import { redactText } from '@marginpilot/core';
+
 import type { LlmClient, LlmRequest, LlmResponse, LlmToolCall, LlmUsage } from './client.js';
 import { ZERO_USAGE } from './client.js';
 
@@ -23,8 +25,8 @@ export class LlmProviderUnavailableError extends Error {
 }
 
 export class LlmHttpError extends Error {
-  constructor(readonly provider: string, readonly model: string, readonly status: number) {
-    super(`LLM HTTP ${status} from ${provider} (${model})`);
+  constructor(readonly provider: string, readonly model: string, readonly status: number, detail = '') {
+    super(`LLM HTTP ${status} from ${provider} (${model})${detail === '' ? '' : `: ${detail}`}`);
     this.name = 'LlmHttpError';
   }
 }
@@ -83,7 +85,7 @@ export function readOpenAiCompatOptions(env: LlmEnv = process.env): OpenAiCompat
 interface OpenAiMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
-  name?: string;
+  tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[];
   tool_call_id?: string;
 }
 
@@ -103,14 +105,30 @@ interface OpenAiResponseBody {
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
 }
 
-function toOpenAiMessages(request: LlmRequest<unknown>): OpenAiMessage[] {
+function argumentText(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+function toOpenAiMessages(request: LlmRequest<unknown>, useTools: boolean): OpenAiMessage[] {
   const messages: OpenAiMessage[] = [{ role: 'system', content: request.system }];
   for (const message of request.messages) {
+    const calls = message.toolCalls ?? [];
     if (message.role === 'tool') {
+      messages.push(useTools
+        ? { role: 'tool', content: message.content, tool_call_id: message.toolCallId ?? message.name ?? '' }
+        : { role: 'user', content: `Result of ${message.name ?? 'tool'}: ${message.content}` });
+    } else if (calls.length > 0 && useTools) {
       messages.push({
-        role: 'tool',
+        role: 'assistant',
         content: message.content,
-        ...(message.name ? { name: message.name, tool_call_id: message.name } : {}),
+        tool_calls: calls.map((call) => ({
+          id: call.id, type: 'function', function: { name: call.name, arguments: argumentText(call.arguments) },
+        })),
+      });
+    } else if (calls.length > 0) {
+      messages.push({
+        role: 'assistant',
+        content: JSON.stringify({ toolCalls: calls.map((call) => ({ name: call.name, arguments: call.arguments })), text: message.content }),
       });
     } else {
       messages.push({ role: message.role, content: message.content });
@@ -119,12 +137,13 @@ function toOpenAiMessages(request: LlmRequest<unknown>): OpenAiMessage[] {
   return messages;
 }
 
+/** Broken JSON stays text, so the tool boundary refuses it. Turning it into {} would make a valid call. */
 function parseArguments(raw: string | undefined): unknown {
   if (raw === undefined || raw.trim() === '') return {};
   try {
     return JSON.parse(raw);
   } catch {
-    return {};
+    return raw;
   }
 }
 
@@ -180,7 +199,7 @@ export class OpenAICompatLlm implements LlmClient {
     request: LlmRequest<T>,
     useTools: boolean,
   ): Promise<LlmResponse<T>> {
-    const messages = toOpenAiMessages(request);
+    const messages = toOpenAiMessages(request, useTools);
     const wantsJson = request.schema !== undefined;
     if (!useTools && request.tools && request.tools.length > 0) {
       messages.push({
@@ -194,6 +213,7 @@ export class OpenAICompatLlm implements LlmClient {
       model: target.model,
       temperature: 0,
       messages,
+      ...(request.maxOutputTokens ? { max_tokens: request.maxOutputTokens } : {}),
     };
     if (useTools && request.tools && request.tools.length > 0) {
       body.tools = request.tools.map((tool) => ({
@@ -218,7 +238,11 @@ export class OpenAICompatLlm implements LlmClient {
     } catch (error) {
       throw new LlmTransportError(target.provider, target.model, error instanceof Error ? error.name : 'unknown');
     }
-    if (!response.ok) throw new LlmHttpError(target.provider, target.model, response.status);
+    if (!response.ok) {
+      const reason = await response.text().catch(() => '');
+      const detail = redactText(reason, [target.apiKey]).replace(/\s+/g, ' ').slice(0, 200);
+      throw new LlmHttpError(target.provider, target.model, response.status, detail);
+    }
 
     let parsed: OpenAiResponseBody;
     try {

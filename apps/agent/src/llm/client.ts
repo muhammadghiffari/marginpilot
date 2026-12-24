@@ -5,8 +5,12 @@ export type LlmRole = 'system' | 'user' | 'assistant' | 'tool';
 export interface LlmMessage {
   role: LlmRole;
   content: string;
-  /** Optional tool name for role="tool". */
+  /** Tool name for role="tool". */
   name?: string;
+  /** Id of the call that a role="tool" message answers. */
+  toolCallId?: string;
+  /** Calls the model made, for role="assistant". Providers reject a tool result without them. */
+  toolCalls?: readonly LlmToolCall[];
 }
 
 export interface LlmToolCall {
@@ -34,6 +38,7 @@ export interface LlmRequest<T = unknown> {
   /** When present, a provider must return schema-valid structured output. */
   schema?: z.ZodType<T>;
   temperature?: number;
+  maxOutputTokens?: number;
 }
 
 export interface LlmResponse<T = unknown> {
