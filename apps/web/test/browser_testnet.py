@@ -89,9 +89,11 @@ def main() -> None:
             expect(page.locator(".assumptions li strong", has_text=answer).first).to_be_visible(timeout=30_000)
         expect(sign).to_be_enabled(timeout=30_000)
         expect(box).to_have_value(asked)
+        listed = page.get_by_role("heading", name="Your answers")  # the hint also says "your answers"
+        expect(listed).to_be_visible()
         box.fill(asked + " Do not borrow.")
         expect(sign).to_have_count(0)
-        expect(page.get_by_text("Your answers")).to_have_count(0)
+        expect(listed).to_have_count(0)
         box.fill(example)
 
         # 4b. Draft and sign the mandate with the server owner key.
