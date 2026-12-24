@@ -30,3 +30,6 @@ The plan and D-046 say Fly.io. It costs money each month for one always-on machi
 7. Put the address in the first lines of `README.md`.
 
 For another host: any place that runs one container on port 8080 works. Leave `TRUST_PROXY` off there, because it trusts a header that only Fly.io sets; all visitors then share one rate limit.
+
+## 5. Confirm the names in the README
+"Team and roles" says that Dev A is Muhammad Ghiffari and Dev B is Radith. That was concluded from how the tasks were split, because all commits have one name. Ask Radith if it is right and if the name may be there.
