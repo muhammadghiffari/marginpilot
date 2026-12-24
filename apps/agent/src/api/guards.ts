@@ -1,4 +1,18 @@
+import { isIPv6 } from 'node:net';
+
 import type { Mandate } from '@marginpilot/core';
+
+/** One home connection owns a whole IPv6 /64, so its first 64 bits count as one address. */
+export function addressKey(ip: string): string {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];
+  if (mapped) return mapped;
+  if (!isIPv6(ip)) return ip;
+  const [head = '', tail] = ip.split('::');
+  const start = head.split(':').filter(Boolean);
+  const end = tail?.split(':').filter(Boolean) ?? [];
+  const groups = [...start, ...Array<string>(Math.max(0, 8 - start.length - end.length)).fill('0'), ...end];
+  return groups.slice(0, 4).map((group) => Number.parseInt(group, 16).toString(16)).join(':');
+}
 
 /** Minimum gap between two uses of a shared, chain-touching endpoint (global, not per IP). */
 export class Cooldown {

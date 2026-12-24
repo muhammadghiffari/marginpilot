@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { buildServer, type BuildServerOptions } from '../src/api/server.js';
+import { buildServer, TokenBucket, type BuildServerOptions } from '../src/api/server.js';
 import { DemoRuntime } from '../src/demo/runtime.js';
 
 const WETH = '0x00000000000000000000000000000000000000a2';
@@ -129,6 +129,38 @@ describe('public simulation: each visitor has their own demo', () => {
     expect(await ask('203.0.113.5', '1.1.1.1')).toBe(200);
     expect(await ask('203.0.113.5', '2.2.2.2')).toBe(429);
     expect(await ask('203.0.113.6', '1.1.1.1')).toBe(200);
+  });
+});
+
+describe('IPv6', () => {
+  test('all addresses of one connection (the first 64 bits) share one limit', async () => {
+    const app = await publicDemo({ trustProxy: true, addressFactor: 1, rateLimitCapacity: 1, rateLimitRefillPerSecond: 0 });
+    const ask = async (client: string) => (await app.inject({ url: '/api/state', headers: { 'fly-client-ip': client } })).statusCode;
+    expect(await ask('2001:db8:1:2::1')).toBe(200);
+    expect(await ask('2001:0DB8:1:2:aaaa:bbbb:cccc:dddd')).toBe(429);
+    expect(await ask('2001:db8:1:3::1')).toBe(200);
+    expect(await ask('2001:db8::1')).toBe(200);
+    expect(await ask('2001:db8:0:0:5::1')).toBe(429);
+    expect(await ask('::ffff:203.0.113.5')).toBe(200);
+    expect(await ask('203.0.113.5')).toBe(429);
+    expect(await ask('::ffff:203.0.113.6')).toBe(200);
+  });
+
+  test('the list of addresses forgets those with a full limit', () => {
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const bucket = new TokenBucket(2, 1);
+      bucket.take('busy');
+      bucket.take('busy');
+      for (let i = 1; i < 10_000; i += 1) bucket.take(`old-${i}`);
+      now = 1_100;
+      bucket.take('new');
+      expect(bucket.size).toBe(2);
+      expect([bucket.take('busy'), bucket.take('busy')]).toEqual([true, false]); // still counted
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });
 

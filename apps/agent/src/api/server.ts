@@ -28,7 +28,7 @@ import {
   MandateTxUnknownError,
   ResetNotSupportedError,
 } from '../runtime.js';
-import { Cooldown, SECURITY_HEADERS, originAllowed } from './guards.js';
+import { addressKey, Cooldown, SECURITY_HEADERS, originAllowed } from './guards.js';
 import { RunStore, formatSse } from './events.js';
 import { TooManyVisitorsError, VisitorStore, type Visitor, type VisitorOptions } from './visitors.js';
 
@@ -85,18 +85,32 @@ const CONTENT_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-class TokenBucket {
+export class TokenBucket {
   private readonly capacity: number;
   private readonly refillPerSecond: number;
   private readonly buckets = new Map<string, { tokens: number; updated: number }>();
+  private sweepAt = 10_000;
 
   constructor(capacity: number, refillPerSecond: number) {
     this.capacity = capacity;
     this.refillPerSecond = refillPerSecond;
   }
 
+  get size(): number {
+    return this.buckets.size;
+  }
+
+  /** A full bucket says the same as no bucket. */
+  private sweep(now: number): void {
+    for (const [key, { tokens, updated }] of this.buckets) {
+      if (tokens + ((now - updated) / 1_000) * this.refillPerSecond >= this.capacity) this.buckets.delete(key);
+    }
+    this.sweepAt = Math.max(10_000, this.buckets.size * 2);
+  }
+
   take(key: string): boolean {
     const now = Date.now();
+    if (this.buckets.size >= this.sweepAt) this.sweep(now);
     const bucket = this.buckets.get(key) ?? { tokens: this.capacity, updated: now };
     const elapsed = (now - bucket.updated) / 1_000;
     bucket.tokens = Math.min(this.capacity, bucket.tokens + elapsed * this.refillPerSecond);
@@ -243,14 +257,14 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   // A visitor can write X-Forwarded-For; Fly's proxy alone sets Fly-Client-IP.
   const ipOf = (request: FastifyRequest): string => {
     const seenByProxy = request.headers['fly-client-ip'];
-    return options.trustProxy && typeof seenByProxy === 'string' ? seenByProxy : request.ip;
+    return addressKey(options.trustProxy && typeof seenByProxy === 'string' ? seenByProxy : request.ip);
   };
   // Rate limits are always on: compile can cost an LLM call and run spends
   // executor gas. Demo mode uses the same buckets with the configured caps.
   const factor = store ? options.addressFactor ?? 10 : 1;
   const limiter = new TokenBucket((options.rateLimitCapacity ?? 120) * factor, (options.rateLimitRefillPerSecond ?? 2) * factor);
   const runCapacity = options.runLimitCapacity ?? 20;
-  const runRefill = options.runLimitRefillPerSecond ?? (store ? 1 / 60 : 1 / 3_600); // a simulated run spends nothing
+  const runRefill = options.runLimitRefillPerSecond ?? (store ? 1 / 60 : runCapacity / 3_600); // a simulated run spends nothing
   const runLimiter = new TokenBucket(runCapacity * factor, runRefill * factor);
   const newVisitors = new TokenBucket(options.newVisitorCapacity ?? 100, 1 / 10);
   const ownLimits = new WeakMap<Visitor, { runs: TokenBucket; streams: number }>();
@@ -607,5 +621,3 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
 
   return app;
 }
-
-export type ApiServer = FastifyInstance;
