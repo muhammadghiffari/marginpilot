@@ -95,6 +95,6 @@ function escapeAttribute(text: string): string {
 }
 
 /** Wrap untrusted data in the one delimiter the system prompt recognizes. */
-export function wrapUntrusted(source: string, text: string): string {
-  return `<untrusted source="${escapeAttribute(source)}">${escapePromptText(sanitizeUntrusted(text))}</untrusted>`;
+export function wrapUntrusted(source: string, text: string, maxLength?: number): string {
+  return `<untrusted source="${escapeAttribute(source)}">${escapePromptText(sanitizeUntrusted(text, maxLength))}</untrusted>`;
 }

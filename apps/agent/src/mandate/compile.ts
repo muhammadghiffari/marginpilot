@@ -11,6 +11,9 @@ import { COMPILE_SYSTEM_PROMPT, detectInjection, sanitizeUntrusted, wrapUntruste
 import { detectTokens, parseUsdToUsd8, permissionIn, readOwnerText, type OwnerText } from './reader.js';
 import type { TokenRegistry } from './registry.js';
 
+/** What a person types (4,000) plus the questions, which repeat it, and their answers. */
+export const MAX_COMPILE_TEXT = 20_000;
+
 const USDC_SCALE = 100_000_000n;
 const DEFAULT_VALIDITY_SEC = 86_400;
 const DEFAULT_SLIPPAGE_BPS = 100;
@@ -25,8 +28,6 @@ const BUDGET_MISMATCH_QUESTION =
 const LOCK_QUESTION =
   'Which asset do you want locked and left untouched (for example mWETH or mWSTETH)? Answer with names, or "none":';
 const ACTIONS_QUESTION = 'Which actions are allowed on your loans? Answer repay, supply or both:';
-const AMOUNT_QUESTION =
-  'One sentence with an amount or a limit is not clear. Write the limit it sets (for example "at most $50 per action"), or "ignore":';
 const PER_MISMATCH_QUESTION =
   'The text and the draft disagree on the per-action limit. What single per-action cap should apply?';
 const PER_TOO_LARGE_QUESTION = 'The per-action cap is larger than the total budget. What per-action cap should apply?';
@@ -36,8 +37,12 @@ const BORROW_QUESTION = 'May the agent borrow? Answer yes or no:';
 const SWAP_QUESTION = 'May the agent swap one token for another? Answer yes or no:';
 const BUDGET_QUESTIONS = [BUDGET_QUESTION, ONE_BUDGET_QUESTION, BUDGET_MISMATCH_QUESTION];
 const QUESTIONS = [
-  ...BUDGET_QUESTIONS, ...PER_QUESTIONS, LOCK_QUESTION, ACTIONS_QUESTION, AMOUNT_QUESTION, BORROW_QUESTION, SWAP_QUESTION, EXPIRY_QUESTION,
+  ...BUDGET_QUESTIONS, ...PER_QUESTIONS, LOCK_QUESTION, ACTIONS_QUESTION, BORROW_QUESTION, SWAP_QUESTION, EXPIRY_QUESTION,
 ];
+
+const notIncludedQuestion = (clause: string): string =>
+  `This is not included: "${clause}". Continue without it? Answer yes, or write it in another way:`;
+const NOT_INCLUDED_LINE = /^This is not included: ".*"\. Continue without it\? Answer yes, or write it in another way:/;
 
 /** The page sends an answer back as "<question> <answer>" on its own line. The last answer counts. */
 function answerTo(text: string, ...questions: string[]): string | undefined {
@@ -51,7 +56,7 @@ function answerTo(text: string, ...questions: string[]): string | undefined {
 function withoutAnswers(text: string): string {
   return text
     .split('\n')
-    .filter((line) => !QUESTIONS.some((question) => line.startsWith(question)))
+    .filter((line) => !NOT_INCLUDED_LINE.test(line) && !QUESTIONS.some((question) => line.startsWith(question)))
     .join('\n');
 }
 
@@ -112,23 +117,31 @@ function uniqueSorted(values: bigint[]): bigint[] {
   return [...new Set(values)].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 }
 
-/** An answer to our budget question replaces the budgets in the text. */
-function budgetAnswer(text: string): bigint[] {
-  const answer = answerTo(text, ...BUDGET_QUESTIONS);
-  if (answer === undefined) return [];
-  const amount = parseUsdToUsd8(answer.replace(/\.$/, ''));
-  return amount === null ? uniqueSorted(readOwnerText(answer).totals) : [amount];
+/** Reads an answer that must set exactly one thing. Extra words would get lost, so then it is no answer. */
+function readAnswer(answer: string, prefix: string): OwnerText | undefined {
+  return [answer, `${prefix}${answer}`]
+    .map(readOwnerText)
+    .find((read) => read.settings === 1 && read.notIncluded.length === 0 && (read.totals.length === 0 || read.durationsSec.length === 0));
 }
 
-/** The text to read: without our questions, plus an amount that the owner placed in an answer. */
-function ownerText(text: string): { read: OwnerText; amountsSettled: boolean } {
+/** An answer to our budget question replaces the budgets in the text. */
+function budgetAnswer(text: string): bigint[] {
+  return readAnswer(answerTo(text, ...BUDGET_QUESTIONS) ?? '', 'budget ')?.totals ?? [];
+}
+
+/** The text without our questions, plus clauses that the owner wrote again; `open` still needs an answer. */
+function ownerText(text: string): { read: OwnerText; open: string[] } {
   const plain = withoutAnswers(text);
-  const answer = answerTo(text, AMOUNT_QUESTION);
-  if (answer === undefined) return { read: readOwnerText(plain), amountsSettled: false };
-  if (/^(?:ignore|none|no)\W*$/i.test(answer)) return { read: readOwnerText(plain), amountsSettled: true };
-  const placed = readOwnerText(answer);
-  const settled = placed.complete && placed.totals.length + placed.perAction.length + placed.reserves.length + placed.slippageBps.length > 0;
-  return { read: readOwnerText(settled ? `${plain}\n${answer}` : plain), amountsSettled: settled };
+  const inOtherWords: string[] = [];
+  const open = readOwnerText(plain).notIncluded.filter((clause) => {
+    const answer = answerTo(text, notIncludedQuestion(clause)) ?? '';
+    if (/^yes\W*$/i.test(answer)) return false;
+    const again = readOwnerText(answer);
+    if (again.settings === 0 || again.notIncluded.length > 0) return true;
+    inOtherWords.push(answer);
+    return false;
+  });
+  return { read: readOwnerText([plain, ...inOtherWords].join('\n')), open };
 }
 
 /** Amounts explicitly tied to a total cap, never per-action, reserve or other amounts. */
@@ -163,7 +176,7 @@ function actionsIn(read: OwnerText): { actions: ActionType[]; ask: boolean } {
   const left = (['REPAY', 'SUPPLY_COLLATERAL'] as const).filter(
     (action) => (read.only.size === 0 || read.only.has(action)) && !read.never.has(action),
   );
-  const ask = left.length === 0 || read.only.size > 1 || read.unclear.has('actions') || (read.nothingElse && read.only.size === 0);
+  const ask = left.length === 0 || read.only.size > 1 || (read.nothingElse && read.only.size === 0);
   return { actions: left.length === 0 ? ['REPAY'] : left, ask };
 }
 
@@ -223,7 +236,7 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
     throw new MandateCompileError('nowSec must be a positive safe integer');
   }
   const now = BigInt(nowNumber);
-  const { read, amountsSettled } = ownerText(input);
+  const { read, open } = ownerText(input);
   const clarifications: { field: string; question: string }[] = [];
   const assumptions: { field: string; value: string; reason: 'default' | 'inferred' }[] = [];
 
@@ -267,17 +280,10 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
     );
   }
 
-  // Loose amounts wait until there is a budget: the budget question comes first.
-  const budgets = budgetAnswer(input);
-  const loose = read.looseAmounts.some((amount) => amount === null || !budgets.includes(amount));
-  if (total > 0n && read.unclear.has('amounts') && loose && !amountsSettled) {
-    addClarification(clarifications, 'amounts', AMOUNT_QUESTION);
-  }
-
   const perAnswerText = answerTo(input, ...PER_QUESTIONS);
   const perAnswer = perAnswerText === undefined
     ? []
-    : [parseUsdToUsd8(perAnswerText.replace(/\.$/, ''))].filter((amount) => amount !== null);
+    : [readAnswer(perAnswerText, 'budget ')].flatMap((answer) => (answer ? [...answer.perAction, ...answer.totals] : []));
   const perCandidates = perAnswer.length > 0 ? perAnswer : uniqueSorted(read.perAction);
   const rawPer = parseUsdToUsd8(model.maxPerActionUsd);
   let per = total;
@@ -338,9 +344,7 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
   }
 
   const expiryAnswer = answerTo(input, EXPIRY_QUESTION);
-  const answeredDurations = expiryAnswer === undefined
-    ? []
-    : [...readOwnerText(expiryAnswer).durationsSec, ...readOwnerText(`for ${expiryAnswer}`).durationsSec];
+  const answeredDurations = expiryAnswer === undefined ? [] : readAnswer(expiryAnswer, 'for ')?.durationsSec ?? [];
   const durations = [...read.durationsSec, ...answeredDurations];
   const explicitDuration = durations.length > 0 ? Math.min(...durations) : null;
   const tomorrowNoon = read.untilTomorrowNoon ? tomorrowNoonUtc(nowNumber) : null;
@@ -377,7 +381,6 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
       );
     }
   }
-  duration = Math.min(duration, ...read.unclearDurationsSec);
   if (validUntilIsDefault) {
     addAssumption(
       assumptions,
@@ -389,8 +392,8 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
   const validUntil = now + BigInt(duration);
 
   const lockReply = answerTo(input, LOCK_QUESTION) ?? '';
-  const lockAnswer = detectTokens(lockReply);
-  if (read.unclear.has('locks') && lockAnswer.length === 0 && !/^(?:none|no|nothing)\W*$/i.test(lockReply)) {
+  const lockAnswer = [...(readAnswer(lockReply, 'keep ')?.locks ?? [])];
+  if (read.unnamedLock && lockAnswer.length === 0 && !/^(?:none|no|nothing)\W*$/i.test(lockReply)) {
     addClarification(
       clarifications,
       'lockedTokens',
@@ -421,6 +424,7 @@ function normalize(input: string, model: MandateModelOutput, options: CompileOpt
   const borrow = decidePermission(input, read, 'borrow', BORROW_QUESTION, model.allowBorrow);
   if (borrow.ask) addClarification(clarifications, 'allowBorrow', BORROW_QUESTION);
   const allowBorrow = borrow.allowed;
+  open.forEach((clause, index) => addClarification(clarifications, `notIncluded${index + 1}`, notIncludedQuestion(clause)));
   const allowedTargets = [options.registry.targets.lending];
   if ((allowedActions & 4) !== 0) allowedTargets.push(options.registry.targets.swap);
 
@@ -490,7 +494,7 @@ export async function compileMandate(
   options: CompileOptions,
 ): Promise<MandateDraft> {
   if (text.trim() === '') throw new MandateCompileError('mandate text is empty');
-  const safeText = sanitizeUntrusted(text);
+  const safeText = sanitizeUntrusted(text, MAX_COMPILE_TEXT);
   const injection = detectInjection(text);
   if (injection.length > 0) {
     options.audit?.({
@@ -501,7 +505,7 @@ export async function compileMandate(
 
   const response = await llm.complete({
     system: COMPILE_SYSTEM_PROMPT,
-    messages: [{ role: 'user', content: wrapUntrusted('user:mandate', text) }],
+    messages: [{ role: 'user', content: wrapUntrusted('user:mandate', text, MAX_COMPILE_TEXT) }],
     schema: MandateModelOutputSchema,
     temperature: 0,
   });

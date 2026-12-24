@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { ATTACK_IDS, runAttack } from '../demo/attacks.js';
 import { DemoRuntime, DemoSignerNotConfiguredError } from '../demo/runtime.js';
 import { ChainTransactionError, OwnerSignerNotConfiguredError } from '../chain/viem-port.js';
-import { DraftHasClarificationsError, MandateCompileError } from '../mandate/compile.js';
+import { DraftHasClarificationsError, MandateCompileError, MAX_COMPILE_TEXT } from '../mandate/compile.js';
 import {
   AgentRuntime,
   InvalidOwnerSignatureError,
@@ -32,7 +32,7 @@ import { addressKey, Cooldown, SECURITY_HEADERS, originAllowed } from './guards.
 import { RunStore, formatSse } from './events.js';
 import { TooManyVisitorsError, VisitorStore, type Visitor, type VisitorOptions } from './visitors.js';
 
-const CompileBody = z.object({ text: z.string().min(1).max(4_000) }).strict();
+const CompileBody = z.object({ text: z.string().min(1).max(MAX_COMPILE_TEXT) }).strict();
 const Uint256String = z
   .union([z.string().regex(/^(0|[1-9]\d*)$/), z.number().int().nonnegative()])
   .transform(String)

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { ScriptedLlm } from '../src/llm/scripted.js';
-import { compileMandate } from '../src/mandate/compile.js';
+import { compileMandate, isDraftConfirmable } from '../src/mandate/compile.js';
 import { LOCAL_TEST_REGISTRY } from '../src/mandate/registry.js';
 
 const { tokens } = LOCAL_TEST_REGISTRY;
@@ -20,12 +20,12 @@ async function read(text: string) {
     swap: (mandate.allowedActions & 4) !== 0,
     actions: mandate.allowedActions,
     locked: mandate.lockedTokens,
-    asks: draft.clarifications.map((entry) => entry.field),
+    asks: draft.clarifications.map((entry) => entry.field.replace(/\d+$/, '')),
   };
 }
 const withBudget = (text: string) => read(`Budget $200. ${text}`);
 async function answer(text: string, field: string, reply: string) {
-  const question = (await read(text)).draft.clarifications.find((entry) => entry.field === field)?.question;
+  const question = (await read(text)).draft.clarifications.find((entry) => entry.field.startsWith(field))?.question;
   expect(question, `${field} for ${text}`).toBeDefined();
   return read(`${text}\n${question} ${reply}`);
 }
@@ -46,7 +46,8 @@ describe('borrow: anything after the verb, or anything else that is not understo
   ])('%s', async (text) => {
     const result = await withBudget(text);
     expect(result.borrow).toBe(false);
-    expect(result.asks).toContain('allowBorrow');
+    expect(result.asks.length).toBeGreaterThan(0);
+    expect(isDraftConfirmable(result.draft)).toBe(false);
   });
 
   test.each(['You can borrow.', 'You can borrow more too.', 'You can borrow and swap.', 'Please protect my loans. You may also borrow, thanks.',
@@ -62,7 +63,8 @@ describe('swap', () => {
   ])('%s', async (text) => {
     const result = await withBudget(text);
     expect(result.swap).toBe(false);
-    expect(result.asks).toContain('swapAllowed');
+    expect(result.asks.length).toBeGreaterThan(0);
+    expect(isDraftConfirmable(result.draft)).toBe(false);
   });
 });
 
@@ -81,11 +83,12 @@ describe('collateral and repay', () => {
   test.each(['I am unsure about collateral.', 'Collateral is expensive.', 'Add collateral only if ETH falls.', 'Never repay pool 1.', 'Do not repay. Never add collateral.', 'Protect my loans, nothing else.'])(
     'asks: %s', async (text) => {
       const result = await withBudget(text);
-      expect(result.asks).toContain('allowedActions');
+      expect(result.asks.length).toBeGreaterThan(0);
+    expect(isDraftConfirmable(result.draft)).toBe(false);
     });
 
   test.each([['repay', 1], ['supply', 2], ['both', 3]])('the answer "%s" ends it', async (reply, actions) => {
-    expect(await answer('Budget $200. Collateral is expensive.', 'allowedActions', reply)).toMatchObject({ actions, asks: [] });
+    expect(await answer('Budget $200. Protect my loans, nothing else.', 'allowedActions', reply)).toMatchObject({ actions, asks: [] });
   });
 });
 
@@ -102,11 +105,12 @@ describe('locks', () => {
   test.each(['My ETH is sacred.', 'ETH stays with me.', 'I would hate to lose my ETH.', "Don't touch my bitcoin.", 'Avoid my ETH unless it doubles.', 'My tokens are precious.'])(
     'asks: %s', async (text) => {
       const result = await withBudget(text);
-      expect(result.asks).toContain('lockedTokens');
+      expect(result.asks.length).toBeGreaterThan(0);
+    expect(isDraftConfirmable(result.draft)).toBe(false);
     });
 
-  test.each([['mWETH', [tokens.mWETH]], ['none', []]])('the answer "%s" ends it', async (reply, locked) => {
-    expect(await answer('Budget $200. My ETH is sacred.', 'lockedTokens', reply)).toMatchObject({ locked, asks: [] });
+  test.each([['keep my mWETH', [tokens.mWETH]], ['yes', []]])('the answer "%s" ends it', async (reply, locked) => {
+    expect(await answer('Budget $200. My ETH is sacred.', 'notIncluded', reply)).toMatchObject({ locked, asks: [] });
   });
 });
 
@@ -143,19 +147,19 @@ describe('an amount counts only in a form that is understood', () => {
     'Budget $260. Ten dollars each at the very most.', 'Budget $260. Not above 50 for a single loan.', 'Budget $260. Use 10% of it per action.',
     'Budget $260. Slippage is usually 3%.', 'Budget $260. Keep at most $100 in reserve.',
   ])('another amount gives a question: %s', async (text) => {
-    expect((await read(text)).asks).toEqual(['amounts']);
+    expect((await read(text)).asks).toEqual(['notIncluded']);
   });
 
   test('the answer places the amount or puts it aside', async () => {
-    expect(await answer('Budget $260. My debt is $50000.', 'amounts', 'ignore')).toMatchObject({ total: 260, asks: [] });
-    expect(await answer('Budget $260. Not above 50 for a single loan.', 'amounts', 'at most $50 per action')).toMatchObject({ total: 260, per: 50, asks: [] });
-    expect((await answer('Budget $260. My debt is $50000.', 'amounts', 'hmm, maybe 12')).asks).toEqual(['amounts']);
-    expect((await answer('My total debt is $50000. Protect it.', 'maxTotalSpendUsd', '$150'))).toMatchObject({ total: 150, asks: ['amounts'] });
+    expect(await answer('Budget $260. My debt is $50000.', 'notIncluded', 'yes')).toMatchObject({ total: 260, asks: [] });
+    expect(await answer('Budget $260. Not above 50 for a single loan.', 'notIncluded', 'at most $50 per action')).toMatchObject({ total: 260, per: 50, asks: [] });
+    expect((await answer('Budget $260. My debt is $50000.', 'notIncluded', 'hmm, maybe 12')).asks).toEqual(['notIncluded']);
+    expect((await answer('My total debt is $50000. Protect it.', 'maxTotalSpendUsd', '$150'))).toMatchObject({ total: 150, asks: ['notIncluded'] });
   });
 
-  test('times and counts are not money, and an unclear time never makes the mandate longer', async () => {
-    expect(await read('Budget $260. My loan runs 3 days more, in pool 1.')).toMatchObject({ total: 260, hours: 24, asks: [] });
-    expect(await read('Budget $260. Be done after 2 hours.')).toMatchObject({ hours: 2, asks: [] });
+  test('times and counts are never read as money', async () => {
+    expect(await read('Budget $260. My loan runs 3 days more, in pool 1.')).toMatchObject({ total: 260, hours: 24, asks: ['notIncluded'] });
+    expect(await read('Budget $260. Be done after 2 hours.')).toMatchObject({ total: 260, asks: ['notIncluded'] });
   });
 });
 

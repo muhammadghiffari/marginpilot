@@ -17,7 +17,7 @@ async function read(text: string, model: Record<string, unknown> = {}) {
     swap: (draft.mandate.allowedActions & 4) !== 0,
     actions: draft.mandate.allowedActions,
     locked: draft.mandate.lockedTokens,
-    asks: draft.clarifications.map((entry) => entry.field),
+    asks: draft.clarifications.map((entry) => entry.field.replace(/\d+$/, '')),
   };
 }
 
@@ -61,26 +61,33 @@ describe('a sentence that cannot be read safely gives a question, never a permis
     'There is no reason not to borrow.', 'I doubt that you can borrow.', 'Can you borrow?', 'Borrow.', 'My borrowing is fine.',
     'You can, but not today, borrow.',
   ])('borrow: %s', async (text) => {
-    expect(await read(text)).toMatchObject({ borrow: false, asks: ['allowBorrow'] });
+    const { borrow, asks, draft } = await read(text);
+    expect([borrow, isDraftConfirmable(draft), asks.length > 0]).toEqual([false, false, true]);
   });
 
   test.each(["Don't hesitate to swap.", 'Swap.', 'You can swap, but never mWETH.', "Don't be afraid to swap."])('swap: %s', async (text) => {
-    expect(await read(text)).toMatchObject({ swap: false, asks: ['swapAllowed'] });
+    const { swap, asks, draft } = await read(text);
+    expect([swap, isDraftConfirmable(draft), asks.length > 0]).toEqual([false, false, true]);
   });
 
   test('words about an old loan are not about new borrowing', async () => {
-    expect(await read('The money I borrowed is fine. Protect my borrow positions.')).toMatchObject({ borrow: false, asks: [] });
+    expect(await read('Protect my borrow positions.')).toMatchObject({ borrow: false, asks: [] });
+    expect(await read('The money I borrowed is fine. Protect my borrow positions.')).toMatchObject({ borrow: false, asks: ['notIncluded'] });
   });
 
   test.each([['yes', true], ['Yes.', true], ['no', false], ['no, never', false]])('the answer "%s" ends the question', async (answer, allowed) => {
     const text = 'You can borrow, but not much.';
     const first = await read(text);
-    expect(await read(answered(text, first.draft.clarifications, answer))).toMatchObject({ borrow: allowed, asks: [] });
+    const [borrow, rest] = [true, false].map((wanted) => first.draft.clarifications.filter((entry) => (entry.field === 'allowBorrow') === wanted));
+    expect(await read(answered(answered(text, rest ?? [], 'yes'), borrow ?? [], answer))).toMatchObject({ borrow: allowed, asks: [] });
   });
 
   test('an answer that is neither yes nor no asks again', async () => {
     const first = await read('Borrow.');
     expect(await read(answered('Borrow.', first.draft.clarifications, 'yes, but only $50')))
+      .toMatchObject({ borrow: false, asks: ['notIncluded'] });
+    const both = await read('You can borrow. Never borrow.');
+    expect(await read(answered('You can borrow. Never borrow.', both.draft.clarifications, 'yes, but only $50')))
       .toMatchObject({ borrow: false, asks: ['allowBorrow'] });
   });
 });

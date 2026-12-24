@@ -2,10 +2,10 @@ import type { ActionType, TokenSymbol } from '@marginpilot/core';
 
 /**
  * Reads the owner's words. A clause counts only when the WHOLE clause is one of the forms below.
- * What is not understood never gives a permission or an amount: it becomes a question.
- * To accept more sentences, add a form. Never add a list of "bad" words.
+ * Every other clause, whatever its words are, goes to `notIncluded`, and the owner is asked about it.
+ * To accept more sentences, add a form. Never add a list of words that decides whether to ask.
+ * Limit: a clause that has a known form is taken at its word; a joke or a mistake is not seen.
  */
-export type Topic = 'borrow' | 'swap' | 'actions' | 'locks' | 'amounts';
 export type Permission = 'yes' | 'no' | 'unclear' | 'silent';
 
 export interface OwnerText {
@@ -15,20 +15,18 @@ export interface OwnerText {
   slippageBps: number[];
   durationsSec: number[];
   untilTomorrowNoon: boolean;
-  /** Times in clauses that were not understood. They may only shorten the mandate. */
-  unclearDurationsSec: number[];
   locks: Set<TokenSymbol>;
   allowed: Set<'borrow' | 'swap'>;
   refused: Set<'borrow' | 'swap'>;
   only: Set<ActionType>;
   never: Set<ActionType>;
   nothingElse: boolean;
-  /** Topics that a clause names without being understood. */
-  unclear: Set<Topic>;
-  /** Amounts in such clauses; null when the clause gives no number that can be read. */
-  looseAmounts: (bigint | null)[];
-  /** False as soon as one clause is not understood. */
-  complete: boolean;
+  /** A lock on assets without a name, such as "my long-term coins". */
+  unnamedLock: boolean;
+  /** Clauses without a known form. They have no effect. */
+  notIncluded: string[];
+  /** Number of clauses that set something. */
+  settings: number;
 }
 
 const USD8 = 100_000_000n;
@@ -76,14 +74,14 @@ const FINE = '(?:ok|okay|fine|allowed|permitted|acceptable)';
 const REFUSED = `(?:(?:is|are) (?:(?:not|never) ${FINE}|forbidden|prohibited)|(?:is|are)n't ${FINE})`;
 
 // Total, one action, reserve, slippage, time
-const LIMIT = '(?:up to|at most|no more than|not more than|max(?:imum)?(?: of)?|a (?:max(?:imum)?|total) of)';
+const LIMIT = '(?:up to|at most|no more than|not more than|max(?:imum)?(?: of)?|a max(?:imum)? of)';
 const OVERALL = '(?: (?:in total|total|overall|altogether|in all|max|maximum|at most))?';
 const TOTAL = [
-  `(?:${AGENT} (?:can|may|should) )?(?:spend|use|pay)(?: ${LIMIT})? ${AMOUNT}${OVERALL}`,
+  `(?:${AGENT} (?:can|may|should) )?(?:spend|use|pay)(?: ${LIMIT}| a total of)? ${AMOUNT}${OVERALL}`,
   `${LIMIT}:? ${AMOUNT}${OVERALL}`,
   `(?:(?:my|the|a|total|max|maximum|overall|spending|set) )*(?:budget|cap|limit)(?: (?:is|of|to|at|=)|:)?(?: ${LIMIT})? ${AMOUNT}${OVERALL}`,
-  `(?:a )?total(?: (?:of|is)|:)? ${AMOUNT}`,
-  `${AMOUNT} (?:in total|total|max|maximum|budget|overall)`,
+  // Never a bare "total": "my debt, $50000 in total" is not a budget.
+  `${AMOUNT} (?:max|maximum|budget)`,
   `${NOT} (?:spend|use|pay) (?:more than|over|above) ${AMOUNT}${OVERALL}`,
   `never more than ${AMOUNT}${OVERALL}`,
 ].map(whole);
@@ -153,13 +151,11 @@ const LOCK = [
   `${COINS} (?:is|are|stays?|remains?) (?:off limits|off-limits|locked|untouched|untouchable|not for sale)`,
   `${TOUCHING}(?:${JOIN} ${TOUCHING})* ${COINS} ${REFUSED}`,
 ].map(whole);
-/** "You can swap, but never mWETH": the coin is locked, but the permission before it is not a plain one. */
-const LOCK_EXCEPTION = whole(`(?:never|not|except) ${COINS}`);
 const LOCK_UNNAMED = whole(`(?:${NOT_TOUCH}|(?:always )?(?:keep|leave|hold)|lock(?: up)?|hands off) ${ASSETS}${SAFE}`);
 
 // Sentences that ask for the normal job and set no limit
 const LOAN = '(?:positions?|loans?|debts?|borrow positions?|borrow balances?)';
-const LOANS = String.raw`(?:(?:both|all|each|of|my|the|these|our|open|two|three|\d{1,2}|${COIN}) )*${LOAN}`;
+const LOANS = String.raw`(?:(?:both|all|each|of|my|the|these|our|open|two|2) )*${LOAN}`;
 const NORMAL_JOB = [
   `(?:protect|rescue|save|defend|guard|watch|manage|look after) (?:${LOANS}|it|them|me|everything)(?: from liquidation)?`,
   `keep ${LOANS}(?: (?:safe|healthy))?`,
@@ -170,6 +166,7 @@ const NORMAL_JOB = [
 ].map(whole);
 
 type Effect = (out: OwnerText) => void;
+const SETS_NOTHING: Effect = () => undefined;
 
 function firstMatch(forms: RegExp[], clause: string): string | undefined {
   for (const form of forms) {
@@ -197,7 +194,7 @@ function readClause(raw: string): Effect | null {
     .replace(/^(?:(?:and|but|also|so|then|or|please|yes|ok|okay|hi|hello)\b,? ?)+(?=.)/, '')
     .replace(/(?<=.)(?:,? (?:too|also|either|please|as well|thanks|thank you))+$/, '')
     .trim();
-  if (clause === '') return () => undefined;
+  if (clause === '') return SETS_NOTHING;
 
   let words = firstMatch(PERMIT, clause);
   if (words !== undefined) { const verbs = verbsOf(words); return (out) => { for (const verb of verbs) out.allowed.add(verb); }; }
@@ -212,12 +209,7 @@ function readClause(raw: string): Effect | null {
 
   words = firstMatch(LOCK, clause);
   if (words !== undefined) { const coins = detectTokens(words); return (out) => { for (const coin of coins) out.locks.add(coin); }; }
-  words = firstMatch([LOCK_EXCEPTION], clause);
-  if (words !== undefined) {
-    const coins = detectTokens(words);
-    return (out) => { for (const coin of coins) out.locks.add(coin); out.complete = false; };
-  }
-  if (LOCK_UNNAMED.test(clause)) return (out) => { out.unclear.add('locks'); };
+  if (LOCK_UNNAMED.test(clause)) return (out) => { out.unnamedLock = true; };
 
   const reserve = parseUsdToUsd8(firstMatch(RESERVE, clause));
   if (reserve !== null) return (out) => { out.reserves.push(reserve); };
@@ -240,6 +232,7 @@ function readClause(raw: string): Effect | null {
   const main = ending?.[1] ?? clause;
   const total = totalOf(main);
   if (total === null && firstMatch(NORMAL_JOB, main) === undefined) return null;
+  if (total === null && time === null) return SETS_NOTHING;
   return (out) => {
     if (total !== null) out.totals.push(total);
     if (time !== null) out.durationsSec.push(time);
@@ -250,7 +243,10 @@ const SEPARATOR = /(,(?!\d{3}(?!\d)) *|(?: (?:and|but|with) ))/;
 /** Longest form in pieces, for example "do not touch, sell, move or trade my eth and my wsteth". */
 const MAX_PIECES = 8;
 
-/** Splits a sentence at commas, "and", "but" and "with" so that as little as possible stays without a meaning. */
+/**
+ * Splits a sentence at commas, "and", "but" and "with" so that as little as possible stays without a meaning.
+ * Pieces without a meaning that stand next to each other become one clause.
+ */
 function readSentence(sentence: string): { text: string; effect: Effect | null }[] {
   const parts = sentence.split(SEPARATOR); // piece, separator, piece, ...
   const count = (parts.length + 1) / 2;
@@ -267,50 +263,29 @@ function readSentence(sentence: string): { text: string; effect: Effect | null }
     best[from] = choice;
   }
   const clauses: { text: string; effect: Effect | null }[] = [];
-  for (let from = 0; from < count; from = best[from]?.next ?? count) {
-    const { next, effect } = best[from] as { next: number; effect: Effect | null };
+  for (let from = 0, next = 0; from < count; from = next) {
+    const { effect } = best[from] as { effect: Effect | null };
+    next = best[from]?.next ?? count;
+    while (!effect && next < count && !best[next]?.effect) next = best[next]?.next ?? count;
     clauses.push({ text: parts.slice(from * 2, next * 2 - 1).join('').trim(), effect });
   }
   return clauses;
 }
 
-const TIMES = /(\d+(?:\.\d+)?|\ban?|\bone) ?(second|minute|hour|day|week|month|year)s?\b/g;
-const COUNTS = /\b(?:pool|position|loan|mandate|step) #?\d+\b|\b\d+ (?:pools?|positions?|loans?|times|steps?)\b/g;
-const ABOUT_MONEY =
-  /\d|[$€£%]|\b(?:dollars?|bucks|usd|euros?|spend(?:ing)?|budget|cap|limits?|slippage|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\b/;
-const NUMBER = /\d[\d,]*(?:\.\d+)?/g;
+const emptyText = (): OwnerText => ({
+  totals: [], perAction: [], reserves: [], slippageBps: [], durationsSec: [], untilTomorrowNoon: false,
+  locks: new Set(), allowed: new Set(), refused: new Set(), only: new Set(), never: new Set(), nothingElse: false,
+  unnamedLock: false, notIncluded: [], settings: 0,
+});
 
-/** Finds which question a clause without a known meaning needs. */
-function noteUnclear(out: OwnerText, text: string): void {
-  out.complete = false;
-  for (const [, value = '', unit = ''] of text.matchAll(TIMES)) {
-    if (['minute', 'hour', 'day'].includes(unit) && seconds(value, unit) > 0) out.unclearDurationsSec.push(seconds(value, unit));
-  }
-  const words = text.replace(/\bborrow (?:positions?|balances?|rates?)\b/g, ' ');
-  const permission = (['borrow', 'swap'] as const).filter((verb) => new RegExp(`\\b${verb}(?:p?ing|s)?\\b`).test(words));
-  for (const verb of permission) out.unclear.add(verb);
-  if (/\b(?:collateral|supply|supplying|deposit|depositing|repay\w*)\b/.test(words)) out.unclear.add('actions');
-
-  const withoutPrices = words.replace(/\d[\d,.]* ?m?usdc\b/g, ' 1 ');
-  if (detectTokens(withoutPrices).length > 0 || /\b(?:coins?|assets?|tokens?|holdings?|portfolio|touch\w*|sell\w*|lock\w*|untouched|hands off)\b/.test(withoutPrices)) {
-    out.unclear.add('locks');
-  }
-
-  const money = withoutPrices.replace(TIMES, ' ').replace(COUNTS, ' ');
-  // An amount next to borrow or swap is settled by the yes or no to that question.
-  if (permission.length === 0 && ABOUT_MONEY.test(money)) {
-    out.unclear.add('amounts');
-    const numbers = words.replace(TIMES, ' ').replace(COUNTS, ' ').match(NUMBER);
-    out.looseAmounts.push(...(numbers?.map(parseUsdToUsd8) ?? [null]));
-  }
+function setsTotal(effect: Effect | null): boolean {
+  const alone = emptyText();
+  effect?.(alone);
+  return alone.totals.length > 0;
 }
 
 export function readOwnerText(text: string): OwnerText {
-  const out: OwnerText = {
-    totals: [], perAction: [], reserves: [], slippageBps: [], durationsSec: [], untilTomorrowNoon: false, unclearDurationsSec: [],
-    locks: new Set(), allowed: new Set(), refused: new Set(), only: new Set(), never: new Set(), nothingElse: false,
-    unclear: new Set(), looseAmounts: [], complete: true,
-  };
+  const out = emptyText();
   const plain = text
     .replace(/[\u2018\u2019\u02bc]/g, "'") // phones write "don\u2019t" with a curly apostrophe
     .toLowerCase()
@@ -320,32 +295,30 @@ export function readOwnerText(text: string): OwnerText {
   for (const match of plain.matchAll(/((?:[^.;!?\n]|\.(?=\d))+)((?:[;!?\n]|\.(?!\d))*)/g)) {
     const sentence = (match[1] ?? '').replace(/\s+/g, ' ').trim();
     if (sentence === '') continue;
-    if (match[2]?.includes('?')) {
-      noteUnclear(out, sentence);
-      continue;
-    }
     const clauses = readSentence(sentence);
     const understood = clauses.every((clause) => clause.effect !== null);
-    const totalsBefore = out.totals.length;
-    for (const { text: words, effect } of clauses) {
-      if (effect) effect(out);
-      else noteUnclear(out, words);
+    // A budget next to words that are not understood may be a condition or a story, so nothing in that sentence counts.
+    if (match[2]?.includes('?') || (!understood && clauses.some((clause) => setsTotal(clause.effect)))) {
+      out.notIncluded.push(sentence);
+      continue;
     }
-    // A budget next to words that are not understood may be a condition or a story, so it does not count.
-    if (!understood && out.totals.length > totalsBefore) {
-      out.looseAmounts.push(...out.totals.splice(totalsBefore));
-      out.unclear.add('amounts');
+    for (const { text: words, effect } of clauses) {
+      if (!effect) out.notIncluded.push(words);
+      else if (effect !== SETS_NOTHING) {
+        effect(out);
+        out.settings += 1;
+      }
     }
   }
+  out.notIncluded = [...new Set(out.notIncluded)];
   return out;
 }
 
 /** A permission needs a plain form AND a text in which every other clause is understood. */
 export function permissionIn(read: OwnerText, verb: 'borrow' | 'swap'): Permission {
   if (read.allowed.has(verb)) {
-    const limited = read.refused.has(verb) || read.unclear.has(verb) || read.only.size > 0 || read.nothingElse;
-    return read.complete && !limited ? 'yes' : 'unclear';
+    const limited = read.refused.has(verb) || read.notIncluded.length > 0 || read.only.size > 0 || read.nothingElse;
+    return limited ? 'unclear' : 'yes';
   }
-  if (read.unclear.has(verb)) return 'unclear';
   return read.refused.has(verb) ? 'no' : 'silent';
 }
