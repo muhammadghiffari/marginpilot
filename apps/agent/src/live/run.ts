@@ -11,6 +11,11 @@ export const COST_CAP_USD = 1;
 const MAX_OUTPUT_TOKENS = 2_000;
 /** Providers add a few tokens of their own around messages and tools. */
 const OVERHEAD_TOKENS = 2_000;
+/** A provider that obeys a 16 token limit stops long before 200. */
+const CHECK_QUESTION = 'Count from 1 to 200, separated by commas.';
+const CHECK_OUTPUT_TOKENS = 16;
+const CHECK_TEXT_LENGTH = 160;
+const LIMIT_IGNORED = `the provider ignores the output limit, so the cost limit of $${COST_CAP_USD} cannot be kept`;
 
 export interface LiveRunOptions {
   llm: LlmClient;
@@ -31,7 +36,9 @@ interface RecordedCall {
   text?: string;
   toolCalls?: unknown[];
   modelReported?: string;
+  temperature?: number | null;
   usage?: LlmUsage;
+  purpose?: 'output-limit-check';
   costUsd: number;
   error?: string;
 }
@@ -46,7 +53,10 @@ function readable(message: LlmMessage): unknown {
   }
 }
 
-/** Records every call, and refuses a call whose worst case could cross the cost cap. */
+/**
+ * Records every call, refuses a call whose worst case could cross the cost cap, and stops at the first
+ * answer longer than allowed. A test question goes first, because a provider may ignore the limit.
+ */
 class MeteredLlm implements LlmClient {
   readonly calls: RecordedCall[] = [];
   costUsd = 0;
@@ -60,24 +70,43 @@ class MeteredLlm implements LlmClient {
   }
 
   async complete<T = unknown>(request: LlmRequest<T>): Promise<LlmResponse<T>> {
+    if (this.calls.length === 0) {
+      const messages = [{ role: 'user' as const, content: CHECK_QUESTION }];
+      await this.send({ system: 'Answer the question.', messages }, CHECK_OUTPUT_TOKENS, messages, 'output-limit-check');
+    }
     this.systemPrompt = request.system;
+    const newMessages = request.messages.slice(this.seen).map(readable);
+    this.seen = request.messages.length;
+    return this.send(request, MAX_OUTPUT_TOKENS, newMessages);
+  }
+
+  private async send<T>(
+    request: LlmRequest<T>,
+    maxOutputTokens: number,
+    newMessages: unknown[],
+    purpose?: RecordedCall['purpose'],
+  ): Promise<LlmResponse<T>> {
     // A token is never shorter than one byte, so the byte count is a safe upper limit.
     const bytes = Buffer.byteLength(JSON.stringify([request.system, request.messages, request.tools]));
-    const worstCase = this.price(bytes + OVERHEAD_TOKENS, MAX_OUTPUT_TOKENS);
+    const worstCase = this.price(bytes + OVERHEAD_TOKENS, maxOutputTokens);
     if (this.costUsd + worstCase > COST_CAP_USD) {
       throw new Error(`cost cap: $${this.costUsd.toFixed(4)} spent, and the next call could cross $${COST_CAP_USD}`);
     }
-    const call: RecordedCall = { newMessages: request.messages.slice(this.seen).map(readable), costUsd: worstCase };
-    this.seen = request.messages.length;
+    const call: RecordedCall = { newMessages, costUsd: worstCase, ...(purpose ? { purpose } : {}) };
     this.calls.push(call);
     try {
-      const response = await this.options.llm.complete({ ...request, maxOutputTokens: MAX_OUTPUT_TOKENS });
+      const response = await this.options.llm.complete({ ...request, maxOutputTokens });
       const { inputTokens, outputTokens } = response.usage;
-      // No token counts means the real cost is unknown: keep the worst case.
-      if (inputTokens + outputTokens > 0) call.costUsd = this.price(inputTokens, outputTokens);
+      // A missing count means that part of the cost is unknown: charge it at its worst case.
+      call.costUsd = this.price(inputTokens > 0 ? inputTokens : bytes + OVERHEAD_TOKENS,
+        outputTokens > 0 ? outputTokens : maxOutputTokens);
       Object.assign(call, {
-        text: response.text, toolCalls: response.toolCalls, modelReported: response.model, usage: response.usage,
+        text: response.text, toolCalls: response.toolCalls, modelReported: response.model,
+        temperature: response.temperature, usage: response.usage,
       });
+      if (outputTokens > maxOutputTokens || (purpose && response.text.length > CHECK_TEXT_LENGTH)) {
+        throw new Error(LIMIT_IGNORED);
+      }
       return response;
     } catch (error) {
       call.error = error instanceof Error ? error.message : 'unknown error';

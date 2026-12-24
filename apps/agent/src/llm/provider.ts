@@ -1,4 +1,5 @@
 import { redactText } from '@marginpilot/core';
+import { z } from 'zod';
 
 import type { LlmClient, LlmRequest, LlmResponse, LlmToolCall, LlmUsage } from './client.js';
 import { ZERO_USAGE } from './client.js';
@@ -89,20 +90,31 @@ interface OpenAiMessage {
   tool_call_id?: string;
 }
 
-interface OpenAiToolCall {
-  id?: string;
-  type?: string;
-  function?: { name?: string; arguments?: string };
-}
+/** Only what is read. Providers send null for unused fields, and arguments are checked at the tool boundary. */
+const RESPONSE_BODY = z.object({
+  model: z.string().nullish(),
+  choices: z.array(z.object({
+    message: z.object({
+      content: z.string().nullish(),
+      tool_calls: z.array(z.object({
+        id: z.string().nullish(),
+        function: z.object({ name: z.string().nullish(), arguments: z.unknown() }).nullish(),
+      })).nullish(),
+    }).nullish(),
+  })).min(1),
+  usage: z.object({
+    prompt_tokens: z.number().nullish(),
+    completion_tokens: z.number().nullish(),
+    total_tokens: z.number().nullish(),
+  }).nullish(),
+});
 
-interface OpenAiChoice {
-  message?: { content?: string | null; tool_calls?: OpenAiToolCall[] };
-}
+type OpenAiResponseBody = z.infer<typeof RESPONSE_BODY>;
 
-interface OpenAiResponseBody {
-  model?: string;
-  choices?: OpenAiChoice[];
-  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+/** Settings a model refused once; later calls to it leave them out. */
+interface RequestForm {
+  useMaxCompletionTokens: boolean;
+  omitTemperature: boolean;
 }
 
 function argumentText(value: unknown): string {
@@ -138,8 +150,10 @@ function toOpenAiMessages(request: LlmRequest<unknown>, useTools: boolean): Open
 }
 
 /** Broken JSON stays text, so the tool boundary refuses it. Turning it into {} would make a valid call. */
-function parseArguments(raw: string | undefined): unknown {
-  if (raw === undefined || raw.trim() === '') return {};
+function parseArguments(raw: unknown): unknown {
+  if (raw === undefined) return {};
+  if (typeof raw !== 'string') return raw;
+  if (raw.trim() === '') return {};
   try {
     return JSON.parse(raw);
   } catch {
@@ -171,6 +185,8 @@ function stripFences(text: string): string {
  * or embedded in an error; keys live only in the caller's environment.
  */
 export class OpenAICompatLlm implements LlmClient {
+  private readonly forms = new Map<OpenAiCompatTarget, RequestForm>();
+
   constructor(private readonly options: OpenAiCompatOptions) {}
 
   async complete<T = unknown>(request: LlmRequest<T>): Promise<LlmResponse<T>> {
@@ -209,12 +225,7 @@ export class OpenAICompatLlm implements LlmClient {
           request.tools.map((tool) => tool.name).join(', ') + '.',
       });
     }
-    const body: Record<string, unknown> = {
-      model: target.model,
-      temperature: 0,
-      messages,
-      ...(request.maxOutputTokens ? { max_tokens: request.maxOutputTokens } : {}),
-    };
+    const body: Record<string, unknown> = { model: target.model, messages };
     if (useTools && request.tools && request.tools.length > 0) {
       body.tools = request.tools.map((tool) => ({
         type: 'function',
@@ -224,33 +235,54 @@ export class OpenAICompatLlm implements LlmClient {
     }
     if (wantsJson) body.response_format = { type: 'json_object' };
 
+    const form = this.forms.get(target) ?? { useMaxCompletionTokens: false, omitTemperature: false };
+    this.forms.set(target, form);
     let response: Response;
-    try {
-      response = await fetch(`${target.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(target.apiKey === '' ? {} : { authorization: `Bearer ${target.apiKey}` }),
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(target.timeoutMs ?? 60_000),
-      });
-    } catch (error) {
-      throw new LlmTransportError(target.provider, target.model, error instanceof Error ? error.name : 'unknown');
-    }
-    if (!response.ok) {
+    let temperature: number | null;
+    // Each correction is made at most once, so this sends three requests at most.
+    for (;;) {
+      const sent = { ...form };
+      temperature = sent.omitTemperature ? null : 0;
+      const limitName = sent.useMaxCompletionTokens ? 'max_completion_tokens' : 'max_tokens';
+      try {
+        response = await fetch(`${target.baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(target.apiKey === '' ? {} : { authorization: `Bearer ${target.apiKey}` }),
+          },
+          body: JSON.stringify({
+            ...body,
+            ...(temperature === null ? {} : { temperature }),
+            ...(request.maxOutputTokens ? { [limitName]: request.maxOutputTokens } : {}),
+          }),
+          signal: AbortSignal.timeout(target.timeoutMs ?? 60_000),
+        });
+      } catch (error) {
+        throw new LlmTransportError(target.provider, target.model, error instanceof Error ? error.name : 'unknown');
+      }
+      if (response.ok) break;
       const reason = await response.text().catch(() => '');
+      if (response.status === 400) {
+        if (!sent.useMaxCompletionTokens && request.maxOutputTokens && reason.includes('max_completion_tokens')) {
+          form.useMaxCompletionTokens = true;
+          continue;
+        }
+        if (!sent.omitTemperature && reason.includes('temperature')) {
+          form.omitTemperature = true;
+          continue;
+        }
+      }
       const detail = redactText(reason, [target.apiKey]).replace(/\s+/g, ' ').slice(0, 200);
       throw new LlmHttpError(target.provider, target.model, response.status, detail);
     }
 
-    let parsed: OpenAiResponseBody;
-    try {
-      parsed = (await response.json()) as OpenAiResponseBody;
-    } catch {
-      throw new LlmTransportError(target.provider, target.model, 'invalid JSON response');
+    const answer = RESPONSE_BODY.safeParse(await response.json().catch(() => undefined));
+    if (!answer.success) {
+      throw new LlmTransportError(target.provider, target.model, 'the answer is not a chat completion');
     }
-    const message = parsed.choices?.[0]?.message;
+    const parsed: OpenAiResponseBody = answer.data;
+    const message = parsed.choices[0]?.message;
     const content = message?.content ?? '';
     const toolCalls: LlmToolCall[] = (message?.tool_calls ?? []).map((call, index) => ({
       id: call.id ?? `call-${index}`,
@@ -264,7 +296,7 @@ export class OpenAICompatLlm implements LlmClient {
         toolCalls,
         usage: usageOf(parsed),
         model: parsed.model ?? target.model,
-        temperature: 0,
+        temperature,
       };
     }
 
@@ -276,7 +308,7 @@ export class OpenAICompatLlm implements LlmClient {
           toolCalls: fallbackCalls,
           usage: usageOf(parsed),
           model: parsed.model ?? target.model,
-          temperature: 0,
+          temperature,
         };
       }
     }
@@ -297,7 +329,7 @@ export class OpenAICompatLlm implements LlmClient {
       ...(structured !== undefined ? { structured } : {}),
       usage: usageOf(parsed),
       model: parsed.model ?? target.model,
-      temperature: 0,
+      temperature,
     };
   }
 
@@ -323,7 +355,7 @@ export class OpenAICompatLlm implements LlmClient {
       calls.push({
         id: `json-call-${calls.length + 1}`,
         name,
-        arguments: typeof args === 'object' && args !== null ? args : {},
+        arguments: parseArguments(args),
       });
     }
     return calls;

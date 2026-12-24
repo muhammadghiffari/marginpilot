@@ -5,12 +5,13 @@ import { z } from 'zod';
 
 import {
   LiveLlmClient,
+  LlmTransportError,
   OpenAICompatLlm,
   createLlmClientFromEnv,
   readOpenAiCompatOptions,
 } from '../src/llm/provider.js';
 
-interface MockReply { status: number; body: unknown }
+interface MockReply { status: number; body?: unknown; raw?: string }
 interface MockServer {
   baseUrl: string;
   requests: Record<string, unknown>[];
@@ -33,7 +34,7 @@ async function mockServer(reply: (body: Record<string, unknown>) => MockReply): 
       requests.push(body);
       const result = reply(body);
       response.writeHead(result.status, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(result.body));
+      response.end(result.raw ?? JSON.stringify(result.body));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -202,5 +203,61 @@ describe('OpenAICompatLlm (local mock HTTP server only)', () => {
     const error = await llm.complete(request).catch((reason: unknown) => reason) as Error;
     expect(error.message).toContain('bad key');
     expect(error.message).not.toContain('local-key-1234');
+  });
+
+  const clientFor = (server: MockServer) =>
+    new OpenAICompatLlm({ primary: { provider: 'p', model: 'm', baseUrl: server.baseUrl, apiKey: '' } });
+
+  test.each([
+    ['null', 'null'], ['a list', '[]'], ['a number', '5'], ['a text', '"text"'], ['HTML', '<html>busy</html>'],
+    ['an object without choices', '{"model":"m"}'], ['an empty list of choices', '{"choices":[]}'],
+  ])('a 200 answer that is %s is refused with a clear message', async (_name, raw) => {
+    const server = await mockServer(() => ({ status: 200, raw }));
+    const error = await clientFor(server).complete(request).catch((reason: unknown) => reason) as Error;
+    expect(error).toBeInstanceOf(LlmTransportError);
+    expect(error.message).toContain('the answer is not a chat completion');
+  });
+
+  test.each([
+    ['broken JSON text', '"{\\"planId\\": \\"x\\", "', '{"planId": "x", '],
+    ['valid JSON text', '"{\\"index\\": 0}"', { index: 0 }],
+    ['nothing', undefined, {}],
+    ['a number', '5', 5],
+    ['a list', '[1]', [1]],
+  ])('without tool support, arguments given as %s are not turned into an empty call', async (_name, json, expected) => {
+    const content = `{"toolCalls":[{"name":"get_state"${json === undefined ? '' : `,"arguments":${json}`}}]}`;
+    const server = await mockServer((body) => body.tools === undefined
+      ? { status: 200, body: okBody({ content }) }
+      : { status: 400, body: { error: 'tools unsupported' } });
+    expect((await clientFor(server).complete(request)).toolCalls[0]?.arguments).toEqual(expected);
+  });
+
+  const refuses = (body: Record<string, unknown>): MockReply | null => {
+    if (body.max_tokens !== undefined) {
+      return { status: 400, body: { error: "'max_tokens' is not supported. Use 'max_completion_tokens' instead." } };
+    }
+    if (body.temperature !== undefined) return { status: 400, body: { error: "'temperature' is not supported" } };
+    return null;
+  };
+
+  test('corrects max_tokens and temperature, keeps the tools, and remembers both', async () => {
+    const server = await mockServer((body) => refuses(body) ?? { status: 200, body: okBody({ content: 'done' }) });
+    const llm = clientFor(server);
+    const first = await llm.complete({ ...request, maxOutputTokens: 500 });
+    expect(first.temperature).toBeNull();
+    expect(server.requests).toHaveLength(3);
+    expect(server.requests[2]).toMatchObject({ max_completion_tokens: 500, tools: [{ type: 'function' }] });
+    expect(server.requests[2]).not.toHaveProperty('max_tokens');
+    expect(server.requests[2]).not.toHaveProperty('temperature');
+
+    expect((await llm.complete({ ...request, maxOutputTokens: 500 })).temperature).toBeNull();
+    expect(server.requests).toHaveLength(4);
+  });
+
+  test('corrects each setting once, then fails as before', async () => {
+    const server = await mockServer(() => ({ status: 400, body: { error: 'max_completion_tokens, temperature' } }));
+    await expect(clientFor(server).complete({ system: 's', messages: [], maxOutputTokens: 500 }))
+      .rejects.toThrow('LLM HTTP 400');
+    expect(server.requests).toHaveLength(3);
   });
 });

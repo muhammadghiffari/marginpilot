@@ -47,7 +47,8 @@ export interface LlmResponse<T = unknown> {
   structured?: T;
   usage: LlmUsage;
   model: string;
-  temperature: number;
+  /** null when the provider refused the setting, so none was sent. */
+  temperature: number | null;
 }
 
 /** The only provider seam. Provider details never leak into compile/orchestration code. */
