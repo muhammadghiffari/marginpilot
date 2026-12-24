@@ -26,7 +26,7 @@ It mirrors `LendingSim.liquidate`, so the evaluation can compare model loss with
 
 ## 4. Search and tie-breaks
 Enumerate the Cartesian product (≤ 4^n, n ≤ 5). Feasible iff total ≤ `spendable`. Choose the minimum by the tuple `(round(expectedLoss, 6), round(totalSpend, 2), levelNames lexicographic)`. Deterministic: same input ⇒ byte-identical plan.
-If no position can change its loss within budget → `Plan.actions = []`, `haltReason = BUDGET_INSUFFICIENT` with the cheapest useful amount. Positions left at level `none` while a better level was infeasible go to `unsavedPools`.
+If no position can change its loss within budget → `Plan.actions = []`, `haltReason = BUDGET_INSUFFICIENT` with the cheapest useful amount. Positions left at level `none` while a better level was infeasible go to `unsavedPools`. Levels above `maxPerActionUsd` are left out before the search; a pool that loses every useful level this way is also named in `overActionLimit` (D-070).
 
 ## 5. Plan → Actions
 Each chosen repay becomes `Action{ REPAY, target: LendingSim, poolId, tokenIn: mUSDC, amount, quotedPriceUsd8: oracle price at planning, deadline: now + 120s, nonce: vault.actionNonce + i }` (nonces consecutive; if one action is rejected the whole remaining plan is discarded and re-planned — no skipping nonces).

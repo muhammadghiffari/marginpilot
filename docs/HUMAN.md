@@ -54,3 +54,18 @@ Akibatnya semua pengunjung dihitung sebagai satu alamat. Total untuk mereka semu
 - paling banyak 200 run sekaligus, sesudahnya 10 per menit;
 - 50 halaman terbuka dengan update langsung;
 - 100 pengunjung baru sekaligus, sesudahnya 6 per menit.
+
+## 5. Kalau mencabut mandate di jaringan tes
+Tanda tangan lama yang belum dikirim masih berlaku sampai 1 jam, juga sesudah mandate dicabut (risiko R28).
+
+1. Cabut mandate (`revokeMandate`), lalu tekan tombol pause.
+2. Tunggu 1 jam.
+3. Cek apakah ada mandate aktif. Kalau ada, cabut lagi.
+4. Baru sesudah itu jalankan `unpause`.
+
+## 6. Boleh dihapus, kalau kamu mau (opsional)
+Tiga bagian ini tidak dipakai halaman demo. Semuanya masih ada. Tidak perlu dikerjakan sebelum demo.
+
+1. Jalur persetujuan run (`autoExecute: false` dan `/api/run/:id/approve`).
+2. Aturan langkah `transitionAction` dan `transitionRun` di `packages/core/src/state-machines.ts`. Hanya dipakai oleh tesnya sendiri.
+3. `LiveLlmClient` dan `createLlmClientFromEnv` di `apps/agent/src/llm/provider.ts`. Hanya dipakai oleh tes.

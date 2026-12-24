@@ -70,6 +70,15 @@ How to run the last two: [Run against a real chain](docs/RUN-ON-A-CHAIN.md).
 bash scripts/verify-all.sh   # also needs Python 3, and Foundry for the contract tests
 ```
 
+The contract tests need two libraries. In a git clone: `git submodule update --init`. In the submission zip, which leaves them out, run this in the main folder:
+
+```bash
+git clone https://github.com/foundry-rs/forge-std contracts/lib/forge-std
+git -C contracts/lib/forge-std checkout f3dae6e6ee381f25eb6a246f7da9b85c91a68219
+git clone https://github.com/openzeppelin/openzeppelin-contracts contracts/lib/openzeppelin-contracts
+git -C contracts/lib/openzeppelin-contracts checkout dbb6104ce834628e473d2173bbc9d47f81a9eec3
+```
+
 The end-to-end scripts also need `jq`. They use local ports. If one is taken or reserved (Windows does this), set others: `ANVIL_PORT=4192 AGENT_PORT=4193 bash scripts/e2e-anvil.sh`.
 
 ## Documentation

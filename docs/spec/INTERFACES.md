@@ -62,6 +62,7 @@ export interface Plan {
   planId: string; version: number; basedOnBlock: bigint;
   actions: PlanAction[]; totalSpendUsd8: bigint; expectedLossUsd8: bigint;
   unsavedPools: number[];               // pools the plan cannot protect with the remaining budget
+  overActionLimit?: number[];           // unsaved pools whose repayment is above maxPerActionUsd (D-070)
   haltReason?: HaltReason;              // set instead of actions when tier-3 applies
 }
 export type HaltReason =
@@ -153,7 +154,7 @@ Hard rules: max 3 replans per run (config `MAX_REPLANS`), a run never moves to E
 ```ts
 export interface LedgerEntry {
   runId: string; actionIndex: number; txHash?: Hex; mandateId: bigint;
-  spendUsd8: bigint;                    // from ActionExecuted event, 0 if reverted
+  spendUsd8: bigint | null;             // from ActionExecuted event, 0 if reverted, null if not known (D-063)
   gasWei: bigint; gasUsd8: bigint | null; // reported separately, NOT counted against the on-chain budget
   status: "mined" | "reverted" | "unknown"; error?: ErrorName; ts: number;
 }
