@@ -398,8 +398,11 @@ export class AgentRuntime {
       this.unknownMandate = undefined;
       return undefined;
     }
+    const vault = tx.success ? await this.chain.getVault().catch(() => undefined) : undefined;
+    // Without a vault state from after the transaction nobody can say which mandate is active.
+    if (tx.success && (!vault || vault.blockNumber < tx.blockNumber)) throw new MandateTxUnknownError(unknown.sent.txHash);
     this.unknownMandate = undefined;
-    if (!tx.success) return undefined;
+    if (vault?.activeMandateId !== unknown.mandate.id) return undefined; // failed, revoked or replaced
     this.lastMandateTxHash = unknown.sent.txHash;
     return sameMandate(unknown.mandate, draft) ? unknown.sent : undefined;
   }

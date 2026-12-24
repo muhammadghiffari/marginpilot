@@ -120,6 +120,42 @@ describe('AgentRuntime owner confirmation', () => {
     await expect(runtime.confirm(draft)).rejects.toBeInstanceOf(MandateTxUnknownError);
   });
 
+  describe('a retry after an unknown receipt that was mined later', () => {
+    const later = { status: 'mined' as const, success: true, blockNumber: 20n, gasUsed: 100n, effectiveGasPrice: 1n };
+    async function retry(vault: { activeMandateId: bigint; blockNumber: bigint } | 'down') {
+      const setMandateWithSig = vi.fn(async (): Promise<SubmitResult> => ({ status: 'unknown', txHash: HASH as `0x${string}` }));
+      const getTx = vi.fn(async (): Promise<Awaited<ReturnType<ChainPort['getTx']>>> => ({ status: 'pending' }));
+      const chain = fakeChain({ setMandateWithSig, getTx });
+      const runtime = new AgentRuntime({
+        registry: registry(), chain, simulated: false, ownerPrivateKey: OWNER_KEY, vaultAddress: LOCAL_TEST_REGISTRY.targets.vault,
+      });
+      await expect(runtime.confirm(draft)).rejects.toBeInstanceOf(MandateTxUnknownError);
+      getTx.mockResolvedValue(later);
+      const getVault = chain.getVault;
+      chain.getVault = async () => {
+        if (vault === 'down') throw new Error('down');
+        return { ...(await getVault()), ...vault };
+      };
+      const answer = await runtime.confirm(draft).catch((error: unknown) => error);
+      return { answer, sent: setMandateWithSig.mock.calls.length };
+    }
+
+    test('returns the first mandate while it is active', async () => {
+      expect(await retry({ activeMandateId: 5n, blockNumber: 21n })).toMatchObject({ answer: { mandateId: 5n }, sent: 1 });
+    });
+
+    test.each([['revoked', 0n], ['replaced', 6n]])('sends a new one when the first was %s', async (_label, activeMandateId) => {
+      expect((await retry({ activeMandateId, blockNumber: 21n })).sent).toBe(2);
+    });
+
+    test.each([['cannot be read', 'down' as const], ['is older than the transaction', { activeMandateId: 4n, blockNumber: 19n }]])(
+      'says not known and sends nothing when the vault %s', async (_label, vault) => {
+        const { answer, sent } = await retry(vault);
+        expect(answer).toBeInstanceOf(MandateTxUnknownError);
+        expect(sent).toBe(1);
+      });
+  });
+
   test('signs with the deployment vault domain and submits the next mandate id', async () => {
     const setMandateWithSig = vi.fn(async (_mandate: Mandate) => ({
       status: 'mined' as const,
