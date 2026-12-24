@@ -325,7 +325,10 @@ export function App({ initialState, initialHalt }: AppProps) {
                 <button type="button" className="secondary-button" disabled={busy !== null} onClick={() => {
                   const completed = draft.clarifications.every((item) => answers[item.field]?.trim());
                   if (!completed) { setError('Answer each open question before redrafting.'); return; }
-                  void compile(`${text}\n${draft.clarifications.map((item) => `${item.question} ${answers[item.field]}`).join('\n')}`);
+                  // Keep the answers in the instruction: another question must not lose them.
+                  const instruction = `${text}\n${draft.clarifications.map((item) => `${item.question} ${answers[item.field]}`).join('\n')}`;
+                  setText(instruction);
+                  void compile(instruction);
                 }}>Redraft with answers</button>
               </div>}
               <details className="raw-details"><summary>Inspect raw mandate JSON</summary><pre>{JSON.stringify(encodeJson(draft.mandate), null, 2)}</pre></details>

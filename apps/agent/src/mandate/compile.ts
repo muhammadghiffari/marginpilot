@@ -16,6 +16,36 @@ const DEFAULT_SLIPPAGE_BPS = 100;
 const DEFAULT_PRICE_AGE_SEC = 600;
 const DEFAULT_PRICE_DEVIATION_BPS = 300;
 
+const BUDGET_QUESTION =
+  'What is the maximum total amount (USD) you want the agent to spend? A hard cap is required.';
+const ONE_BUDGET_QUESTION = 'The text gives more than one total budget. Which single total cap should apply?';
+const BUDGET_MISMATCH_QUESTION =
+  'The model budget does not match the amount in your text. What single total cap should apply?';
+const LOCK_QUESTION =
+  'Which asset do you want locked and left untouched (for example mWETH or mWSTETH)?';
+const ACTIONS_QUESTION =
+  'The text and the draft disagree on the allowed actions. Which one should be allowed, repay or supply?';
+const BORROW_QUESTION = 'May the agent borrow? Answer yes or no:';
+const SWAP_QUESTION = 'May the agent swap one token for another? Answer yes or no:';
+const BUDGET_QUESTIONS = [BUDGET_QUESTION, ONE_BUDGET_QUESTION, BUDGET_MISMATCH_QUESTION];
+const QUESTIONS = [...BUDGET_QUESTIONS, LOCK_QUESTION, ACTIONS_QUESTION, BORROW_QUESTION, SWAP_QUESTION];
+
+/** The page sends an answer back as "<question> <answer>" on its own line. The last answer counts. */
+function answerTo(text: string, ...questions: string[]): string | undefined {
+  return text
+    .split('\n')
+    .flatMap((line) => questions.filter((question) => line.startsWith(question)).map((question) => line.slice(question.length).trim()))
+    .at(-1);
+}
+
+/** Our own questions name tokens and actions, so they must not be read as the owner's words. */
+function withoutAnswers(text: string): string {
+  return text
+    .split('\n')
+    .filter((line) => !QUESTIONS.some((question) => line.startsWith(question)))
+    .join('\n');
+}
+
 const MoneyValueSchema = z.union([z.string(), z.number().finite().nonnegative()]).nullable().optional();
 
 /** Loose, provider-facing extraction. The final draft is validated separately. */
@@ -90,7 +120,7 @@ interface MoneyMatch {
   context: string;
 }
 
-const MONEY_RE = /\$?\s*(\d[\d,]*(?:\.\d{1,8})?)(?:\s*(?:usd|dollars?))?/gi;
+const MONEY_RE = /\$?\s*(\d(?:[\d,]*\d)?(?:\.\d{1,8})?)(?:\s*(?:usd|dollars?))?/gi;
 
 function clauseAt(text: string, index: number, length: number): string {
   let start = 0;
@@ -132,10 +162,19 @@ function excludedFromBudget(context: string): boolean {
   return false;
 }
 
-/** Amounts explicitly tied to a total/budget/spend cap, never per-action or reserve amounts. */
+/**
+ * Amounts explicitly tied to a total/budget/spend cap, never per-action or reserve amounts.
+ * An answer to our budget question replaces the amounts in the text.
+ */
 export function extractTotalBudgetCandidates(text: string): bigint[] {
+  const answer = answerTo(text, ...BUDGET_QUESTIONS);
+  if (answer !== undefined) {
+    const amount = parseUsdToUsd8(answer.replace(/\.$/, ''));
+    const amounts = amount === null ? extractTotalBudgetCandidates(answer) : [amount];
+    if (amounts.length > 0) return amounts;
+  }
   return uniqueSorted(
-    moneyMatches(text)
+    moneyMatches(withoutAnswers(text))
       .filter(
         (entry) =>
           !excludedFromBudget(entry.context) &&
@@ -210,44 +249,108 @@ function detectTokens(text: string): TokenSymbol[] {
   return found;
 }
 
-const PRESERVATION_CUE = /\b(?:keep|hold|untouched|don'?t\s+(?:sell|touch)|never\s+sell|long[- ]term|leave)\b/i;
+const NOT_TO = String.raw`(?:(?:do|ca|must|should|wo)n't|(?:do|can|must|may|should|will|allowed)\s+not|cannot|never|not\s+allowed\s+to|not\s+to)`;
+const HANDS_OFF = new RegExp(
+  String.raw`\buntouched\b` +
+    String.raw`|\b${NOT_TO}\s+(?:ever\s+)?(?:sell|touch|swap|trade|move|spend|use)\b(?!\s+(?:more|over|above|\$|\d))` +
+    String.raw`|\b(?:not|never|cannot|can't)\s+be\s+(?:sold|touched|swapped|traded|moved|spent|used)\b` +
+    String.raw`|\b(?:selling|touching|swapping|trading|moving)\b.*(?:\b(?:not|never)\b|n't\b)`,
+  'i',
+);
+const PRESERVATION_CUE = /\b(?:keep|hold|long[- ]term|leave)\b/i;
 const ASSET_WORD = /\b(?:coins?|assets?|tokens?|holdings?|portfolio)\b/i;
 
 function detectsLockIntent(text: string): { tokens: TokenSymbol[]; ambiguous: boolean } {
-  const clauses = text.split(/[.;\n]+|,\s*/);
   const tokens = new Set<TokenSymbol>();
   let ambiguous = false;
 
-  for (const clause of clauses) {
-    if (!PRESERVATION_CUE.test(clause)) continue;
-    const reserveClause =
-      /\b(?:reserve|liquid)\b/i.test(clause) &&
-      /\b(?:keep|hold|maintain)\b/i.test(clause) &&
-      !/\b(?:untouched|never\s+sell|don'?t\s+(?:sell|touch))\b/i.test(clause);
-    if (reserveClause) continue;
+  for (const sentence of text.split(/[.;\n]+/)) {
+    // "Do not touch, sell or trade my ETH": the refusal also covers the verbs after the comma.
+    let openRefusal = false;
+    for (const clause of sentence.split(/,\s*/)) {
+      const handsOff: boolean =
+        HANDS_OFF.test(clause) || (openRefusal && /^\s*(?:(?:or|and)\s+)?(?:sell|touch|swap|trade|move)\b/i.test(clause));
+      if (!handsOff && !PRESERVATION_CUE.test(clause)) continue;
+      const reserveClause =
+        /\b(?:reserve|liquid)\b/i.test(clause) && /\b(?:keep|hold|maintain)\b/i.test(clause) && !handsOff;
+      if (reserveClause) continue;
 
-    const clauseTokens = detectTokens(clause);
-    for (const token of clauseTokens) tokens.add(token);
-    if (clauseTokens.length === 0 && ASSET_WORD.test(clause)) ambiguous = true;
+      const clauseTokens = detectTokens(clause);
+      for (const token of clauseTokens) tokens.add(token);
+      if (clauseTokens.length === 0 && ASSET_WORD.test(clause)) ambiguous = true;
+      openRefusal = handsOff && clauseTokens.length === 0;
+    }
   }
 
   return { tokens: [...tokens], ambiguous };
 }
 
-function textAllowsBorrow(text: string): boolean {
-  if (/\b(?:never|no|don'?t|do\s+not|without)\b[\s\S]{0,24}\bborrow/i.test(text)) return false;
-  if (!/\bborrow/i.test(text)) return false;
-  return /\b(?:can|may|allowed|okay|ok|fine|helps?|more)\b/i.test(text);
+type Permission = 'yes' | 'no' | 'unclear' | 'silent';
+
+const NEGATION = /\b(?:no|not|never|without|none|nothing|cannot)\b|n't\b/gi;
+/** Words that limit a permission or a refusal in a way the mandate cannot hold. */
+const CONDITION = /\b(?:if|unless|until|except|only|more than|less than|over|above|beyond|up to|at most|max(?:imum)?|when|before|after)\b/i;
+const HARMLESS_IF = /\bif\s+(?:it\s+helps|needed|necessary|required)\b/gi;
+
+/**
+ * What the text says about borrowing or swapping. Only the plain forms count: anything else that names
+ * the verb is `unclear` and becomes a question, so a sentence we misread never widens the mandate.
+ */
+function readPermission(text: string, verb: 'borrow' | 'swap'): Permission {
+  const both = '(?:borrow(?:ing|s)?|swap(?:ping|s)?)';
+  const word = String.raw`(?:${both}\s+(?:and|or)\s+)?${verb === 'borrow' ? 'borrow(?:ing|s)?' : 'swap(?:ping|s)?'}\b`;
+  const start = String.raw`^\s*(?:(?:and|also|but|so|yes|please|you|we|it|i|the|agent|is|are|you're|it's|feel)\s+)*`;
+  const mention = new RegExp(String.raw`\b${word}(?!\s+(?:positions?|balances?|rates?)\b)`, 'i');
+  const refused = new RegExp(
+    String.raw`(?:\b(?:no|not|never|without|cannot)|n't)\s+(?:(?:ever|be|allowed|permitted|to|allow|any|you|the|agent|do|use|want|more)\s+)*${word}` +
+      String.raw`|\b${word}(?:\s+(?:and|or)\s+${both})?\s+(?:is|are)(?:\s+(?:not|never|forbidden|prohibited)\b|n't\b)`,
+    'i',
+  );
+  const allowed = new RegExp(
+    String.raw`${start}(?:can|may|could|(?:allowed|permitted|free|ok|okay|fine)\s+to|allow(?:\s+you|\s+the\s+agent)?(?:\s+to)?)\s+(?:also\s+)?${word}` +
+      String.raw`|${start}${word}(?:\s+(?:and|or)\s+${both})?\s+(?:is|are)\s+(?:also\s+)?(?:ok|okay|fine|allowed|permitted|acceptable)\b`,
+    'i',
+  );
+
+  const found = new Set<Permission>();
+  for (const sentence of text.match(/[^.;!?\n]+\??/g) ?? []) {
+    const clauses = sentence.replace(HARMLESS_IF, '').split(',');
+    clauses.forEach((clause, index) => {
+      if (!mention.test(clause)) return;
+      const negations = clause.match(NEGATION)?.length ?? 0;
+      if (negations === 1 && refused.test(clause) && !CONDITION.test(clause)) {
+        found.add('no');
+        return;
+      }
+      const restIsHarmless = clauses.every(
+        (other, position) => position === index || (!CONDITION.test(other) && (!other.match(NEGATION) || HANDS_OFF.test(other))),
+      );
+      const plain = negations === 0 && !CONDITION.test(clause) && !/[$\d]/.test(clause) && !sentence.endsWith('?');
+      found.add(plain && restIsHarmless && allowed.test(clause) ? 'yes' : 'unclear');
+    });
+  }
+  if (found.size === 0) return 'silent';
+  return found.size === 1 ? ([...found][0] as Permission) : 'unclear';
 }
 
-function textAllowsSwap(text: string): boolean {
-  if (/\b(?:no|never|don'?t|do\s+not|without)\b[\s\S]{0,24}\bswap/i.test(text)) return false;
-  return /\bswap(?:ping|s)?\b/i.test(text);
+/** The stricter of text and model wins. Unclear words, or a model that disagrees, give a question. */
+function decidePermission(
+  text: string,
+  verb: 'borrow' | 'swap',
+  question: string,
+  model: boolean | null | undefined,
+): { allowed: boolean; ask: boolean } {
+  const answer = answerTo(text, question);
+  if (answer !== undefined && /^yes\W*$/i.test(answer)) return { allowed: true, ask: false };
+  if (answer !== undefined && /^no\b/i.test(answer)) return { allowed: false, ask: false };
+  const permission = readPermission(withoutAnswers(text), verb);
+  const allowed = permission === 'yes' && model !== false;
+  return { allowed, ask: permission === 'unclear' || (typeof model === 'boolean' && model !== (permission === 'yes')) };
 }
 
 function onlyAction(text: string): ActionType | null {
-  if (/\bonly\s+repay(?:ing)?\b|\bnothing\s+but\s+repay/i.test(text)) return 'REPAY';
-  if (/\bonly\s+supply(?:ing)?\b|\bnothing\s+but\s+supply/i.test(text)) return 'SUPPLY_COLLATERAL';
+  if (/\bonly\s+(?:allowed\s+to\s+)?repay(?:ing)?\b|\bnothing\s+but\s+repay|\brepay(?:ing)?\s+only\b/i.test(text)) return 'REPAY';
+  if (/\bonly\s+(?:allowed\s+to\s+)?supply(?:ing)?\b|\bnothing\s+but\s+supply|\bsupply(?:ing)?\s+only\b/i.test(text)) return 'SUPPLY_COLLATERAL';
   return null;
 }
 
@@ -297,24 +400,27 @@ interface NormalizedDraft {
   unresolved: string[];
 }
 
-function normalize(text: string, model: MandateModelOutput, options: CompileOptions): NormalizedDraft {
+function normalize(input: string, model: MandateModelOutput, options: CompileOptions): NormalizedDraft {
   const nowNumber = typeof options.nowSec === 'bigint' ? Number(options.nowSec) : options.nowSec;
   if (!Number.isSafeInteger(nowNumber) || nowNumber <= 0) {
     throw new MandateCompileError('nowSec must be a positive safe integer');
   }
   const now = BigInt(nowNumber);
+  // Phones and word processors write "don\u2019t" with a curly apostrophe.
+  const answeredText = input.replace(/[\u2018\u2019\u02bc]/g, "'");
+  const text = withoutAnswers(answeredText);
   const clarifications: { field: string; question: string }[] = [];
   const assumptions: { field: string; value: string; reason: 'default' | 'inferred' }[] = [];
 
   const rawTotal = parseUsdToUsd8(model.maxTotalSpendUsd);
-  const totalCandidates = extractTotalBudgetCandidates(text);
+  const totalCandidates = extractTotalBudgetCandidates(answeredText);
   let total = 0n;
 
   if (totalCandidates.length === 0) {
     addClarification(
       clarifications,
       'maxTotalSpendUsd',
-      'What is the maximum total amount (USD) you want the agent to spend? A hard cap is required.',
+      BUDGET_QUESTION,
     );
   } else {
     const smallest = totalCandidates[0] as bigint;
@@ -324,7 +430,7 @@ function normalize(text: string, model: MandateModelOutput, options: CompileOpti
         addClarification(
           clarifications,
           'maxTotalSpendUsd',
-          'The text gives more than one total budget. Which single total cap should apply?',
+          ONE_BUDGET_QUESTION,
         );
       }
     } else if (rawTotal === smallest && totalCandidates.length === 1) {
@@ -334,7 +440,7 @@ function normalize(text: string, model: MandateModelOutput, options: CompileOpti
       addClarification(
         clarifications,
         'maxTotalSpendUsd',
-        'The model budget does not match the amount in your text. What single total cap should apply?',
+        BUDGET_MISMATCH_QUESTION,
       );
     }
   }
@@ -342,7 +448,7 @@ function normalize(text: string, model: MandateModelOutput, options: CompileOpti
     addClarification(
       clarifications,
       'maxTotalSpendUsd',
-      'What is the maximum total amount (USD) you want the agent to spend? A hard cap is required.',
+      BUDGET_QUESTION,
     );
   }
 
@@ -451,21 +557,37 @@ function normalize(text: string, model: MandateModelOutput, options: CompileOpti
   const validUntil = now + BigInt(duration);
 
   const lockIntent = detectsLockIntent(text);
-  if (lockIntent.ambiguous) {
+  const lockAnswer = detectTokens(answerTo(answeredText, LOCK_QUESTION) ?? '');
+  if (lockIntent.ambiguous && lockAnswer.length === 0) {
     addClarification(
       clarifications,
       'lockedTokens',
-      'Which asset do you want locked and left untouched (for example mWETH or mWSTETH)?',
+      LOCK_QUESTION,
     );
   }
-  const lockedTokens = lockIntent.tokens.map((symbol) => options.registry.tokens[symbol]);
+  // A lock is a limit, so one that only the model saw is kept too.
+  const modelLocks = detectTokens((model.lockedTokenSymbols ?? []).join(' '));
+  const lockedSymbols = [...new Set([...lockIntent.tokens, ...lockAnswer, ...modelLocks])];
+  const lockedTokens = lockedSymbols.map((symbol) => options.registry.tokens[symbol]);
 
-  const only = onlyAction(text);
-  const allowsSwap = textAllowsSwap(text);
-  const actions: ActionType[] = only ? [only] : ['REPAY', 'SUPPLY_COLLATERAL'];
-  if (allowsSwap && only === null) actions.push('SWAP');
+  const answeredAction = onlyAction(`only ${answerTo(answeredText, ACTIONS_QUESTION) ?? ''}`);
+  const only = answeredAction ?? onlyAction(text);
+  const textActions: ActionType[] = only ? [only] : ['REPAY', 'SUPPLY_COLLATERAL'];
+  const modelActions = answeredAction ? null : model.allowedActions;
+  let actions = modelActions ? textActions.filter((action) => modelActions.includes(action)) : textActions;
+  if (actions.length === 0) {
+    actions = textActions;
+    addClarification(clarifications, 'allowedActions', ACTIONS_QUESTION);
+  }
+  const modelSwap = model.swapAllowed === false ? false : model.allowedActions?.includes('SWAP') ?? model.swapAllowed;
+  const swap = decidePermission(answeredText, 'swap', SWAP_QUESTION, modelSwap);
+  if (swap.ask) addClarification(clarifications, 'swapAllowed', SWAP_QUESTION);
+  const allowsSwap = swap.allowed;
+  if (allowsSwap && only === null) actions = [...actions, 'SWAP'];
   const allowedActions = actionBits(actions);
-  const allowBorrow = textAllowsBorrow(text);
+  const borrow = decidePermission(answeredText, 'borrow', BORROW_QUESTION, model.allowBorrow);
+  if (borrow.ask) addClarification(clarifications, 'allowBorrow', BORROW_QUESTION);
+  const allowBorrow = borrow.allowed;
   const allowedTargets = [options.registry.targets.lending];
   if ((allowedActions & 4) !== 0) allowedTargets.push(options.registry.targets.swap);
 
@@ -474,7 +596,7 @@ function normalize(text: string, model: MandateModelOutput, options: CompileOpti
       assumptions,
       'allowedActions',
       bitNames(allowedActions).join('|'),
-      allowsSwap ? 'inferred' : 'default',
+      allowsSwap || actions.length < textActions.length ? 'inferred' : 'default',
     );
   }
   addAssumption(assumptions, 'allowBorrow', String(allowBorrow), allowBorrow ? 'inferred' : 'default');

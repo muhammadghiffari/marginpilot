@@ -83,19 +83,6 @@ export function mandateTypedData(
   };
 }
 
-const DEMO_MODEL_OUTPUT = {
-  maxTotalSpendUsd: '260',
-  maxPerActionUsd: '260',
-  minLiquidReserveUsd: '100',
-  maxSlippageBps: 100,
-  validForSec: 86_400,
-  lockedTokenSymbols: ['mWETH'],
-  allowedActions: ['REPAY'],
-  allowBorrow: false,
-  swapAllowed: false,
-  unresolvedFields: [],
-};
-
 export class DemoEnvelopeViolationError extends Error {
   constructor(readonly violations: string[]) {
     super(`mandate is outside the public-demo envelope: ${violations.join('; ')}`);
@@ -233,7 +220,8 @@ export class AgentRuntime {
   }
 
   compileLlm(): ScriptedLlm {
-    return new ScriptedLlm([{ structured: DEMO_MODEL_OUTPUT, model: 'demo-compiler' }]);
+    // The fixed answer states nothing, so every limit comes from the owner's text, a listed default or a question.
+    return new ScriptedLlm([{ structured: {}, model: 'demo-compiler' }]);
   }
 
   async compile(text: string): Promise<MandateDraft> {
