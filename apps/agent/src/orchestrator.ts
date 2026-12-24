@@ -722,7 +722,22 @@ export class RescueOrchestrator {
     try {
       result = await this.chain.submit(entry.action);
     } catch (error) {
-      this.halt({ kind: 'NEEDS_OWNER_DECISION', detail: `submit failed: ${errorText(error)}` });
+      // The chain may have the transaction although the answer got lost, so the amount is not known.
+      this.ledger.push({
+        runId: this.runId,
+        actionIndex: entry.index,
+        mandateId: entry.action.mandateId,
+        spendUsd8: null,
+        gasWei: 0n,
+        gasUsd8: null,
+        status: 'unknown',
+        ts: this.now(),
+      });
+      this.auditLog.append('action.unknown', { planId, actionIndex: index, reason: `submit failed: ${errorText(error)}` });
+      this.halt({
+        kind: 'NEEDS_OWNER_DECISION',
+        detail: `submit failed: ${errorText(error)}; the transaction may still be on the chain, and it was not resubmitted`,
+      });
       return { ok: false, error: 'Unknown', raw: errorText(error) };
     }
 

@@ -707,6 +707,25 @@ describe('B-09 scenarios on MockChainPort (SIMULATED)', () => {
     expect((await orchestrator(silent, new ScriptedLlm([]) as never).run()).report.spentUsd8).toBeNull();
   });
 
+  test('a submit that fails after the chain has the transaction: the amount is not known', async () => {
+    const chain = new MockChainPort(chainConfig());
+    const submit = chain.submit.bind(chain);
+    chain.submit = async (action) => {
+      await submit(action);
+      throw new Error('connection lost');
+    };
+    let orch!: RescueOrchestrator;
+    orch = orchestrator(chain, new ScriptedLlm([...runTrace(), executeAll(orch), step(tool('finish_run'))]) as never);
+    const result = await orch.run();
+
+    expect((await chain.getVault()).spentUsd8).toBeGreaterThan(0n);
+    expect(chain.stats.submissions).toBe(1);
+    expect(result.state).toBe('HALTED_NEEDS_OWNER');
+    expect(result.report).toMatchObject({ spentUsd8: null, remainingUsd8: null, actionsUnknown: 1, txHashes: [] });
+    expect(result.report.summary).toContain('spent amount not known');
+    expect(result.audit.some((entry) => entry.kind === 'action.unknown')).toBe(true);
+  });
+
   test('MAX_TOOL_CALLS aborts the run', async () => {
     const chain = new MockChainPort(chainConfig());
     const traces = Array.from({ length: 31 }, () => step(tool('get_state')));
