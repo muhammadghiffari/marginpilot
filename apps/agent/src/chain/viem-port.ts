@@ -682,7 +682,8 @@ export class ViemChainPort implements ChainPort, MandateWriter {
   }
 
   async setMandateWithSig(mandate: Mandate, deadline: bigint, signature: Hex): Promise<SubmitResult> {
-    const { wallet, account } = this.owner();
+    // The vault checks the owner's signature, not the sender, so the executor can relay it.
+    const { wallet, account } = this.ownerWallet ? this.owner() : { wallet: this.executorWallet, account: this.executorAccount };
     const hash = await wallet.writeContract({
       address: this.config.vault,
       abi: MANDATE_VAULT_ABI,
