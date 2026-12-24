@@ -239,6 +239,62 @@ describe('the kill switch wins against a reset', () => {
   });
 });
 
+describe('no run while the vault may open against the owner', () => {
+  const refusedRun = async () => {
+    const answer = await post('/api/run', { autoExecute: true });
+    return [answer.statusCode, answer.json<{ error?: string }>().error];
+  };
+  const REFUSED = [409, 'UnpausePending'];
+
+  test('start and approve are refused while an unpause has no known result', async () => {
+    await make();
+    const { runId } = (await post('/api/run', { autoExecute: false })).json<{ runId: string }>();
+    let pending = true;
+    Object.assign(runtime.chain, { unpausePending: async () => pending });
+    const approve = () => post(`/api/run/${runId}/approve`);
+    const refused = await approve();
+    expect([refused.statusCode, refused.json()]).toEqual([409, { error: 'UnpausePending' }]);
+    pending = false;
+    expect((await approve()).statusCode).toBe(202);
+
+    await app.close();
+    await make();
+    Object.assign(runtime.chain, { unpausePending: async () => true });
+    expect(await refusedRun()).toEqual(REFUSED);
+  });
+
+  /** A press that ended in PauseUnknown; after it the unpause arrives and the vault is open. */
+  async function afterUnknownPause() {
+    await make({ pauseCooldownMs: 60_000 });
+    vi.spyOn(runtime.chain, 'pause').mockRejectedValueOnce(new PauseUnknownError(HASH));
+    expect((await post('/api/vault/pause')).statusCode).toBe(502);
+    expect(await refusedRun()).toEqual(REFUSED);
+  }
+
+  test('a confirmed pause ends it', async () => {
+    await afterUnknownPause();
+    expect((await post('/api/vault/pause')).statusCode).toBe(200);
+    expect((await refusedRun())[0]).toBe(202); // the paused vault itself stops this run
+  });
+
+  test('a vault that is found paused ends it too', async () => {
+    await afterUnknownPause();
+    (runtime.chain as unknown as { vault: { paused: boolean } }).vault.paused = true;
+    expect((await post('/api/vault/pause')).json()).toEqual({ error: 'AlreadyPaused' });
+    expect((await refusedRun())[0]).toBe(202);
+  });
+
+  test('a reset ends it only when it works', async () => {
+    await afterUnknownPause();
+    const reset = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue([HASH]);
+    Object.assign(runtime.chain, { demoResetMarket: reset });
+    expect((await post('/api/demo/reset')).statusCode).toBe(500);
+    expect(await refusedRun()).toEqual(REFUSED);
+    expect((await post('/api/demo/reset')).statusCode).toBe(200);
+    expect((await refusedRun())[0]).toBe(202);
+  });
+});
+
 describe('a mandate during a run', () => {
   test('is refused in both modes, also while the run waits for approval', async () => {
     await make();

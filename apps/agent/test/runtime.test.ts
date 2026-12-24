@@ -120,6 +120,23 @@ describe('AgentRuntime owner confirmation', () => {
     await expect(runtime.confirm(draft)).rejects.toBeInstanceOf(MandateTxUnknownError);
   });
 
+  test('an unpause that arrives while the vault is read never gives "paused"', async () => {
+    const chain = { paused: true, pending: true };
+    const base = fakeChain();
+    const runtime = new AgentRuntime({
+      registry: registry(), simulated: false, vaultAddress: LOCAL_TEST_REGISTRY.targets.vault,
+      chain: { ...base,
+        getVault: async () => {
+          const seen = { ...(await base.getVault()), paused: chain.paused };
+          Object.assign(chain, { paused: false, pending: false }); // mined right after this read
+          return seen;
+        },
+        unpausePending: async () => chain.pending,
+      },
+    });
+    expect(await runtime.isPaused()).toBe(false);
+  });
+
   describe('a retry after an unknown receipt that was mined later', () => {
     const later = { status: 'mined' as const, success: true, blockNumber: 20n, gasUsed: 100n, effectiveGasPrice: 1n };
     async function retry(vault: { activeMandateId: bigint; blockNumber: bigint } | 'down') {

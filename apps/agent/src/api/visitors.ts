@@ -20,6 +20,8 @@ export interface Visitor {
    * Ends with the pause sent after the job, or null when nobody pressed.
    */
   job?: Promise<string | null>;
+  /** A press ended without a known result: no run until a pause is confirmed or a reset works. */
+  pauseUnknown?: boolean;
   /** The kill switch was pressed during the job: a reset opens the vault, so pause again after it. */
   pauseAfterJob?: boolean;
   /** A pause in progress; a second press waits for the same transaction. */

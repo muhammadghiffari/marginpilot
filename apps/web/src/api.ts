@@ -145,6 +145,8 @@ export class ApiRequestError extends Error {
               ? 'Another step on this market is still in progress. Try again when it is done.'
             : code === 'PauseUnknown'
               ? 'The pause was sent, but an earlier unpause has no result yet and may still open the vault. Watch the vault state and press the kill switch again if it opens.'
+            : code === 'UnpausePending'
+              ? 'No run can start: an earlier unpause or pause has no confirmed result yet. Press the kill switch again, or reset the demo market.'
             : code === 'RunAlreadyActive'
               ? 'A run is still active. Try again when it has ended.'
             : code === 'WalletPreparationRequired' || code === 'MandateIdChanged'

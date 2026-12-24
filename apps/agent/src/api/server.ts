@@ -189,6 +189,11 @@ async function exclusive(
   return answer();
 }
 
+/** The owner wants the vault closed, but it may still open. */
+async function mayOpen(visitor: Visitor): Promise<boolean> {
+  return visitor.pauseUnknown === true || visitor.runtime.unpausePending();
+}
+
 function runActive(reply: FastifyReply, runs: RunStore): FastifyReply {
   const latest = runs.latest();
   return sendJson(reply, 409, { error: 'RunAlreadyActive', ...(latest ? { runId: latest.runId } : {}) });
@@ -297,7 +302,11 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   const resetCooldown = new Cooldown(options.resetCooldownMs ?? 0);
   // Pausing a paused vault does no harm, so this never asks first.
   const pauseVault = async (visitor: Visitor): Promise<string> => {
-    const txHash = await visitor.runtime.pause(); // resolves only after the transaction worked
+    const txHash = await visitor.runtime.pause().catch((error: unknown) => { // resolves only after the transaction worked
+      if (error instanceof PauseUnknownError) visitor.pauseUnknown = true;
+      throw error;
+    });
+    visitor.pauseUnknown = false;
     pauseCooldown.mark();
     return txHash;
   };
@@ -431,6 +440,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     const body = RunBody.parse(request.body);
     if (runs.all().some((run) => run.active)) return runActive(reply, runs);
     return exclusive(visitor, reply, pauseVault, async () => {
+      if (await mayOpen(visitor)) return () => sendJson(reply, 409, { error: 'UnpausePending' });
       const waitMs = runCooldown.remainingMs();
       if (waitMs > 0) return () => tooMany(reply, 'RunCooldown', Math.ceil(waitMs / 1_000));
       if (!ownLimitsOf(visitor).runs.take('') || !runLimiter.take(ipOf(request))) {
@@ -499,13 +509,15 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.post('/api/run/:id/approve', async (request, reply) => {
-    const { runs } = visitorOf(request, reply);
+    const visitor = visitorOf(request, reply);
     const params = RunParams.parse(request.params);
-    const session = runs.get(params.id);
+    const session = visitor.runs.get(params.id);
     if (!session) return sendJson(reply, 404, { error: 'RunNotFound' });
+    const refused = await mayOpen(visitor); // first: the state can change while this waits
     if (session.state !== 'AWAITING_APPROVAL') {
       return sendJson(reply, 409, { error: session.expired ? 'RunApprovalExpired' : 'RunNotAwaitingApproval', state: session.state });
     }
+    if (refused) return sendJson(reply, 409, { error: 'UnpausePending' });
     void session.start();
     return sendJson(reply, 202, { runId: session.runId, state: session.state });
   });
@@ -533,7 +545,10 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       throw error;
     });
     const txHash = sent ?? (await visitor.job) ?? null;
-    if (txHash === null) return sendJson(reply, 409, { error: 'AlreadyPaused' });
+    if (txHash === null) {
+      visitor.pauseUnknown = false;
+      return sendJson(reply, 409, { error: 'AlreadyPaused' });
+    }
     return sendJson(reply, 200, { txHash, paused: true });
   });
 
@@ -634,6 +649,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
         store.reset(visitor);
         pauseCooldown.clear();
       }
+      visitor.pauseUnknown = false;
       resetCooldown.mark();
       return () => sendJson(reply, 200, { txHashes, simulated: runtime.simulated });
     });
