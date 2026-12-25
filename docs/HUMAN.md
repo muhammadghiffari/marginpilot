@@ -7,14 +7,11 @@ Urut dari yang paling cepat.
 2. Itu hanya tebakan dari pembagian tugas, karena semua commit memakai satu nama.
 3. Tanya Radith: apakah benar, dan apakah namanya boleh ditulis di situ.
 
-## 2. Push dan buka pull request
-Baca dulu perubahannya sebelum push.
+## 2. Buka pull request
+Cabang `final/public-demo` sudah di-push pada 25 Desember 2026. Baca dulu perubahannya sebelum merge.
 
-1. Alamat push di clone ini sengaja dimatikan. Nyalakan lagi: `git remote set-url --push origin https://github.com/muhammadghiffari/marginpilot.git`
-2. File baru `.github/workflows/verify.yml` butuh login GitHub dengan izin `workflow`: `gh auth refresh -s workflow`
-3. `git push -u origin final/public-demo`
-4. Buka pull request.
-5. Tunggu cek `verify` hijau. Jangan merge sebelum hijau. Cek ini belum pernah jalan di GitHub.
+1. `gh pr create --repo muhammadghiffari/marginpilot --base main --head final/public-demo --fill`
+2. Tunggu cek `verify` hijau. Jangan merge sebelum hijau. Cek ini belum pernah jalan di GitHub.
 
 ## 3. Rekam satu run dengan model asli (PRD R5)
 1. Buat key di penyedia model. Pasang juga batas belanja (spending limit) di sana.

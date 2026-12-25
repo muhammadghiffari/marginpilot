@@ -14,7 +14,7 @@
 | ID | Result | Proof |
 |---|---|---|
 | R1 All checks from a fresh clone | ~~partly~~ pass | `scripts/verify-all.sh` in a fresh clone with submodules on Linux (WSL), at `85c2bef`: 150 contract tests and 646 TypeScript tests, nothing left out: `docs/evidence/verify-all-fresh-clone-2026-12-25.txt`. The web build and `scripts/check-bundle.sh` passed there too, and `scripts/browser-e2e.sh` passed on a local chain: questions, signing, rescue, market reset |
-| R2 The same checks on GitHub | **not shown** | `.github/workflows/verify.yml` is written. Nothing was pushed |
+| R2 The same checks on GitHub | **not shown** | `.github/workflows/verify.yml` is written. The branch was pushed on 2026-12-25; the check starts only with a pull request |
 | R3 Demo without wallet, funds or key | pass on this computer | `apps/web/test/browser_demo.py`, repeated on 2026-12-25 in Edge. Not online yet, and the container was not built |
 | R4 Three attacks | pass | `apps/agent/test/attacks.test.ts`, `docs/evidence/attacks-1440.png` |
 | R5 One recorded run with a real model | **not done** | needs the owner's key: `docs/HUMAN.md` |

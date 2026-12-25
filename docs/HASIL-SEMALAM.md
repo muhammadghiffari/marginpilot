@@ -1,6 +1,6 @@
 # Hasil kerja: marginpilot
 
-Cabang lokal `final/public-demo`. Belum di-push, belum ada pull request.
+Cabang lokal `final/public-demo`. Di-push 25 Desember 2026; belum ada pull request.
 **Pasar pinjamannya tiruan.** Tidak ada uang asli dan tidak ada jaringan utama.
 
 ## Yang sudah jalan, dengan bukti
